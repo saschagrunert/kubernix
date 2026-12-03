@@ -49,7 +49,7 @@ The following technology stack is currently being used:
 | cri-o-wrapper   | v1.37.3  |
 | cri-tools       | v1.37.0  |
 | crun            | v1.31    |
-| etcd            | v3.7.3   |
+| etcd            | v3.7.4   |
 | iproute2        | v7.2.0   |
 | iptables        | v1.8.13  |
 | kmod            | v31      |
