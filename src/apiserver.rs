@@ -11,7 +11,7 @@ use crate::{
     kubectl::Kubectl,
     network::Network,
     pki::Pki,
-    process::{Process, ProcessState, stoppable},
+    process::{Process, ProcessState},
     write_if_changed,
 };
 use anyhow::{Context, Result};
@@ -41,10 +41,8 @@ impl Component for ApiServerComponent {
     }
 }
 
-/// Manages the `kube-apiserver` process lifecycle.
-pub struct ApiServer {
-    process: Process,
-}
+/// Starts the `kube-apiserver` process.
+pub struct ApiServer;
 
 impl ApiServer {
     /// Start the API server with the given cluster configuration.
@@ -162,7 +160,7 @@ impl ApiServer {
         // done yet (for example rbac/bootstrap-roles).
         kubectl.wait_api_ready()?;
         Self::setup_rbac(&dir, kubectl)?;
-        Ok(Box::new(Self { process }))
+        Ok(Box::new(process))
     }
 
     fn setup_rbac(dir: &Path, kubectl: &Kubectl) -> Result<()> {
@@ -178,8 +176,6 @@ impl ApiServer {
         Ok(())
     }
 }
-
-stoppable!(ApiServer);
 
 #[cfg(test)]
 mod tests {

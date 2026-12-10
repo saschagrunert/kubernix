@@ -9,7 +9,7 @@ use crate::{
     kubeconfig::KubeConfig,
     network::Network,
     node::Node,
-    process::{self, Process, ProcessState, stoppable},
+    process::{self, Process, ProcessState},
     write_if_changed,
 };
 use anyhow::Context;
@@ -35,10 +35,8 @@ impl Component for ProxyComponent {
     }
 }
 
-/// Manages the `kube-proxy` process lifecycle.
-pub struct Proxy {
-    process: Process,
-}
+/// Starts the `kube-proxy` process.
+pub struct Proxy;
 
 impl Proxy {
     /// Start the proxy with the given cluster configuration.
@@ -72,7 +70,7 @@ impl Proxy {
         )?;
 
         process.wait_ready("Caches are synced")?;
-        Ok(Box::new(Proxy { process }))
+        Ok(Box::new(process))
     }
 
     /// Remove the rules kube-proxy leaves behind after it stopped, like the
@@ -125,8 +123,6 @@ impl Proxy {
         )
     }
 }
-
-stoppable!(Proxy);
 
 #[cfg(test)]
 mod tests {

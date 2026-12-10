@@ -8,7 +8,7 @@ use crate::{
     config::Config,
     network::Network,
     pki::Pki,
-    process::{Process, ProcessState, stoppable},
+    process::{Process, ProcessState},
 };
 use anyhow::Context;
 use std::{fs::create_dir_all, path::PathBuf};
@@ -32,10 +32,8 @@ impl Component for EtcdComponent {
     }
 }
 
-/// Manages the etcd process lifecycle.
-pub struct Etcd {
-    process: Process,
-}
+/// Starts the etcd process.
+pub struct Etcd;
 
 impl Etcd {
     /// The data directory of etcd.
@@ -86,8 +84,6 @@ impl Etcd {
         )?;
 
         process.wait_ready("ready to serve client requests")?;
-        Ok(Box::new(Self { process }))
+        Ok(Box::new(process))
     }
 }
-
-stoppable!(Etcd);

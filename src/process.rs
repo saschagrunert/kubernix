@@ -583,21 +583,6 @@ impl ProcStat {
     }
 }
 
-macro_rules! stoppable {
-    ($ty:ty) => {
-        impl $crate::process::Stoppable for $ty {
-            fn stop(&mut self) -> anyhow::Result<()> {
-                self.process.stop()
-            }
-
-            fn died(&mut self) -> bool {
-                self.process.died()
-            }
-        }
-    };
-}
-pub(crate) use stoppable;
-
 #[derive(Deserialize, Serialize)]
 struct Run {
     command: PathBuf,
@@ -607,7 +592,12 @@ struct Run {
 impl Process {
     /// Creates a new `Process` instance by spawning the provided `command` and `args`.
     /// If the process creation fails, an `Error` will be returned.
-    pub fn start(dir: &Path, identifier: &str, command: &str, args: &[&str]) -> Result<Process> {
+    pub fn start(
+        dir: &Path,
+        identifier: &str,
+        command: &str,
+        args: &[impl AsRef<str>],
+    ) -> Result<Process> {
         Self::spawn(dir, identifier, command, args, &[], None)
     }
 
@@ -617,7 +607,7 @@ impl Process {
         dir: &Path,
         identifier: &str,
         command: &str,
-        args: &[&str],
+        args: &[impl AsRef<str>],
         env: &[(&str, &str)],
     ) -> Result<Process> {
         Self::spawn(dir, identifier, command, args, env, None)
@@ -629,7 +619,7 @@ impl Process {
         dir: &Path,
         identifier: &str,
         command: &str,
-        args: &[&str],
+        args: &[impl AsRef<str>],
         source: &Path,
         target: &Path,
     ) -> Result<Process> {
@@ -644,7 +634,7 @@ impl Process {
         dir: &Path,
         identifier: &str,
         command: &str,
-        args: &[&str],
+        args: &[impl AsRef<str>],
         env: &[(&str, &str)],
         bind_mount: Option<(CString, CString)>,
     ) -> Result<Process> {
@@ -660,7 +650,7 @@ impl Process {
         let run_file = dir.join("run.json");
         let run = Run {
             command: System::find_executable(command)?,
-            args: args.iter().map(|x| (*x).to_string()).collect(),
+            args: args.iter().map(|x| x.as_ref().to_owned()).collect(),
         };
         write_file(&run_file, serde_json::to_string_pretty(&run)?.as_bytes())
             .context("Unable to write process run file")?;
@@ -960,6 +950,40 @@ impl Drop for Process {
     }
 }
 
+/// The amount of error output lines of a failed command which get included
+/// in the error.
+const STDERR_TAIL_LINES: usize = 20;
+
+/// Fail with the exit status and the tail of the error output if the
+/// command failed.
+pub(crate) fn check_output(output: &Output, message: &str) -> Result<()> {
+    if !output.status.success() {
+        bail!(
+            "{message} ({}){}",
+            output.status,
+            stderr_tail(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
+/// The last lines of the error output of a command,
+/// prefixed for appending them to an error message.
+fn stderr_tail(stderr: &[u8]) -> String {
+    let stderr = String::from_utf8_lossy(stderr);
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let tail = &lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..];
+    if tail.is_empty() {
+        String::new()
+    } else {
+        format!(":\n{}", tail.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -974,7 +998,7 @@ mod tests {
                 dir.path(),
                 "test",
                 "true",
-                &[],
+                &[] as &[&str],
                 invalid,
                 Path::new("/")
             )
@@ -985,7 +1009,7 @@ mod tests {
                 dir.path(),
                 "test",
                 "true",
-                &[],
+                &[] as &[&str],
                 Path::new("/"),
                 invalid
             )
@@ -1045,14 +1069,14 @@ mod tests {
     #[test]
     fn start_failure_no_command() -> Result<()> {
         let d = tempdir()?;
-        assert!(Process::start(d.path(), "", "", &[]).is_err());
+        assert!(Process::start(d.path(), "", "", &[] as &[&str]).is_err());
         Ok(())
     }
 
     #[test]
     fn start_failure_invalid_command() -> Result<()> {
         let d = tempdir()?;
-        assert!(Process::start(d.path(), "", "invalid_command", &[]).is_err());
+        assert!(Process::start(d.path(), "", "invalid_command", &[] as &[&str]).is_err());
         Ok(())
     }
 
@@ -1445,7 +1469,7 @@ mod tests {
     #[test]
     fn stop_after_death() -> Result<()> {
         let d = tempdir()?;
-        let mut p = Process::start(d.path(), "", "true", &[])?;
+        let mut p = Process::start(d.path(), "", "true", &[] as &[&str])?;
         let deadline = Instant::now() + Duration::from_secs(5);
         while !p.died() && Instant::now() < deadline {
             sleep(Duration::from_millis(10));
@@ -1464,5 +1488,16 @@ mod tests {
         p.stop()?;
         assert!(!p.died());
         Ok(())
+    }
+
+    #[test]
+    fn stderr_tail_keeps_last_lines() {
+        assert_eq!(stderr_tail(b""), "");
+        assert_eq!(stderr_tail(b"\n  \n"), "");
+        assert_eq!(stderr_tail(b"a\n\nb  \n"), ":\na\nb");
+        let long: String = (0..30).map(|i| format!("line {i}\n")).collect();
+        let tail = stderr_tail(long.as_bytes());
+        assert!(tail.starts_with(":\nline 10\n"));
+        assert!(tail.ends_with("line 29"));
     }
 }

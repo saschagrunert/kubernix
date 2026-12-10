@@ -7,7 +7,7 @@ use crate::{
     component::{ClusterContext, Component, Phase},
     config::Config,
     kubeconfig::KubeConfig,
-    process::{Process, ProcessState, stoppable},
+    process::{Process, ProcessState},
     write_if_changed,
 };
 use anyhow::Context;
@@ -30,10 +30,8 @@ impl Component for SchedulerComponent {
     }
 }
 
-/// Manages the `kube-scheduler` process lifecycle.
-pub struct Scheduler {
-    process: Process,
-}
+/// Starts the `kube-scheduler` process.
+pub struct Scheduler;
 
 impl Scheduler {
     /// Start the scheduler with the given cluster configuration.
@@ -48,12 +46,13 @@ impl Scheduler {
         let cfg = &dir.join("config.yml");
         write_if_changed(cfg, &yml)?;
 
+        let arg_config = format!("--config={}", cfg.display());
         let mut process = Process::start(
             &dir,
             "Scheduler",
             "kube-scheduler",
             &[
-                &format!("--config={}", cfg.display()),
+                arg_config.as_str(),
                 // The health endpoints allow anonymous access, so they must
                 // not be reachable from other hosts
                 "--bind-address=127.0.0.1",
@@ -62,11 +61,9 @@ impl Scheduler {
         )?;
 
         process.wait_ready("Serving securely")?;
-        Ok(Box::new(Self { process }))
+        Ok(Box::new(process))
     }
 }
-
-stoppable!(Scheduler);
 
 #[cfg(test)]
 mod tests {

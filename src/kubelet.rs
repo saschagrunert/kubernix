@@ -69,11 +69,14 @@ pub struct Kubelet {
 }
 
 impl Kubelet {
+    /// The directory of the kubelets in the run root of `config`.
+    pub(crate) fn dir(config: &Config) -> PathBuf {
+        config.root().join(KUBELET)
+    }
+
     /// Ensure that the unix sockets of the node fit into the length limit.
     pub fn validate_paths(config: &Config, network: &Network, node: u8) -> Result<()> {
-        let root_dir = config
-            .root()
-            .join(KUBELET)
+        let root_dir = Self::dir(config)
             .join(Node::name(config, network, node))
             .join("run");
         if root_dir.as_os_str().len() + LONGEST_SOCKET_SUFFIX.len() > MAX_SOCKET_PATH_LEN {
@@ -117,34 +120,21 @@ impl Kubelet {
         // The node containers mount the directory of the file, see
         // Container::start.
         let resolv_conf = Network::resolv_conf().display().to_string();
-        let yml = if config.is_rootless() {
-            format!(
-                include_str!("assets/kubelet-rootless.yml"),
-                ca = ca,
-                dns = dns,
-                cidr = cidr,
-                cert = cert,
-                key = key,
-                cri_socket = cri_socket,
-                pod_logs_dir = dir.join("pods").display(),
-                port = port,
-                healthzPort = healthz_port,
-                resolv_conf = resolv_conf,
-            )
-        } else {
-            format!(
-                include_str!("assets/kubelet.yml"),
-                ca = ca,
-                dns = dns,
-                cidr = cidr,
-                cert = cert,
-                key = key,
-                cri_socket = cri_socket,
-                port = port,
-                healthzPort = healthz_port,
-                resolv_conf = resolv_conf,
-            )
-        };
+        let pod_logs_dir = dir.join("pods").display().to_string();
+        let yml = Template {
+            ca: &ca,
+            dns: &dns.to_string(),
+            cidr: &cidr.to_string(),
+            cert: &cert,
+            key: &key,
+            cri_socket: &cri_socket,
+            pod_logs_dir: config.is_rootless().then_some(pod_logs_dir.as_str()),
+            user_namespace: config.is_rootless(),
+            port,
+            healthz_port,
+            resolv_conf: &resolv_conf,
+        }
+        .render();
         let cfg = dir.join("config.yml");
         write_if_changed(&cfg, &yml)?;
         Ok(cfg)
@@ -160,7 +150,7 @@ impl Kubelet {
     ) -> ProcessState {
         let node_name = Node::name(config, network, node);
 
-        let dir = config.root().join(KUBELET).join(&node_name);
+        let dir = Self::dir(config).join(&node_name);
         let root_dir = dir.join("run");
 
         create_dir_all(&dir).context("Unable to create kubelet directory")?;
@@ -185,14 +175,14 @@ impl Kubelet {
         if let Some(ip) = network.node_ip(node)? {
             args.push(format!("--node-ip={ip}"));
         }
-        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        // The nodes of a multi-node cluster share the hostname
+        if config.multi_node() {
+            args.insert(0, format!("--hostname-override={node_name}"));
+        }
 
         let mut exec = None;
         let process = if config.multi_node() && !config.is_rootless() {
             // Run inside a container
-            let arg_hostname = &format!("--hostname-override={node_name}");
-            let mut modargs: Vec<&str> = vec![arg_hostname];
-            modargs.extend(&args);
             exec = Some((System::find_executable(KUBELET)?, arg_config.clone()));
             Container::exec(
                 config,
@@ -200,14 +190,11 @@ impl Kubelet {
                 &format!("Kubelet {node_name}"),
                 KUBELET,
                 &node_name,
-                &modargs,
+                &args,
             )?
         } else if config.multi_node() {
-            // Rootless multi-node: direct process with hostname override and
-            // its own device plugin directory
-            let arg_hostname = format!("--hostname-override={node_name}");
-            let mut modargs: Vec<&str> = vec![&arg_hostname];
-            modargs.extend(&args);
+            // Rootless multi-node: direct process with its own device plugin
+            // directory
             let device_plugins = dir.join("device-plugins");
             create_dir_all(&device_plugins)
                 .context("Unable to create kubelet device plugin directory")?;
@@ -215,7 +202,7 @@ impl Kubelet {
                 &dir,
                 "Kubelet",
                 KUBELET,
-                &modargs,
+                &args,
                 &device_plugins,
                 Path::new(System::DEVICE_PLUGINS_DIR),
             )?
@@ -250,34 +237,134 @@ impl Stoppable for Kubelet {
     }
 }
 
+/// The values of the kubelet configuration template.
+struct Template<'a> {
+    ca: &'a str,
+    dns: &'a str,
+    cidr: &'a str,
+    cert: &'a str,
+    key: &'a str,
+    cri_socket: &'a str,
+    /// The directory of the pod logs, unless the default one
+    pod_logs_dir: Option<&'a str>,
+    /// Whether the kubelet runs in a user namespace (rootless mode)
+    user_namespace: bool,
+    port: u16,
+    healthz_port: u16,
+    resolv_conf: &'a str,
+}
+
+impl Template<'_> {
+    /// Render the configuration file.
+    fn render(&self) -> String {
+        let pod_logs_dir = self
+            .pod_logs_dir
+            .map(|dir| format!("\npodLogsDir: \"{dir}\""))
+            .unwrap_or_default();
+        let feature_gates = if self.user_namespace {
+            "\nfeatureGates:\n  KubeletInUserNamespace: true"
+        } else {
+            ""
+        };
+        format!(
+            include_str!("assets/kubelet.yml"),
+            ca = self.ca,
+            dns = self.dns,
+            cidr = self.cidr,
+            cert = self.cert,
+            key = self.key,
+            cri_socket = self.cri_socket,
+            pod_logs_dir = pod_logs_dir,
+            port = self.port,
+            healthzPort = self.healthz_port,
+            resolv_conf = self.resolv_conf,
+            feature_gates = feature_gates,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cri::MAX_SOCKET_PATH_LEN;
 
+    fn template(pod_logs_dir: Option<&str>, user_namespace: bool) -> String {
+        Template {
+            ca: "/tmp/ca.pem",
+            dns: "10.10.64.2",
+            cidr: "10.10.128.0/18",
+            cert: "/tmp/kubelet.pem",
+            key: "/tmp/kubelet-key.pem",
+            cri_socket: "unix:///run/crio/crio.sock",
+            pod_logs_dir,
+            user_namespace,
+            port: KUBELET_PORT_BASE,
+            healthz_port: HEALTHZ_PORT_BASE,
+            resolv_conf: "/run/systemd/resolve/resolv.conf",
+        }
+        .render()
+    }
+
+    /// The rendered configuration, which is the same for both modes except
+    /// for the rootless settings.
+    const RENDERED: &str = concat!(
+        "---\n",
+        "kind: KubeletConfiguration\n",
+        "apiVersion: kubelet.config.k8s.io/v1beta1\n",
+        "authentication:\n",
+        "  anonymous:\n",
+        "    enabled: false\n",
+        "  webhook:\n",
+        "    enabled: true\n",
+        "  x509:\n",
+        "    clientCAFile: \"/tmp/ca.pem\"\n",
+        "authorization:\n",
+        "  mode: Webhook\n",
+        "clusterDomain: \"cluster.local\"\n",
+        "clusterDNS:\n",
+        "  - \"10.10.64.2\"\n",
+        "podCIDR: \"10.10.128.0/18\"\n",
+        "runtimeRequestTimeout: \"15m\"\n",
+        "tlsCertFile: \"/tmp/kubelet.pem\"\n",
+        "tlsPrivateKeyFile: \"/tmp/kubelet-key.pem\"\n",
+        "cgroupsPerQOS: false\n",
+        "failSwapOn: false\n",
+        "enforceNodeAllocatable: []\n",
+        "containerRuntimeEndpoint: \"unix:///run/crio/crio.sock\"\n",
+        "{pod_logs_dir}",
+        "port: 11250\n",
+        "healthzPort: 12250\n",
+        "resolvConf: \"/run/systemd/resolve/resolv.conf\"\n",
+        "{feature_gates}",
+    );
+
     #[test]
     fn config_template_renders() {
-        let yml = format!(
-            include_str!("assets/kubelet.yml"),
-            ca = "/tmp/ca.pem",
-            dns = "10.10.64.2",
-            cidr = "10.10.128.0/18",
-            cert = "/tmp/kubelet.pem",
-            key = "/tmp/kubelet-key.pem",
-            cri_socket = "unix:///run/crio/crio.sock",
-            port = KUBELET_PORT_BASE,
-            healthzPort = HEALTHZ_PORT_BASE,
-            resolv_conf = "/run/systemd/resolve/resolv.conf",
+        assert_eq!(
+            template(None, false),
+            RENDERED
+                .replace("{pod_logs_dir}", "")
+                .replace("{feature_gates}", "")
         );
-        assert!(yml.contains("kind: KubeletConfiguration"));
-        assert!(yml.contains("clientCAFile: \"/tmp/ca.pem\""));
-        assert!(yml.contains("clusterDNS:"));
-        assert!(yml.contains("- \"10.10.64.2\""));
-        assert!(yml.contains("podCIDR: \"10.10.128.0/18\""));
-        assert!(yml.contains("containerRuntimeEndpoint: \"unix:///run/crio/crio.sock\""));
-        assert!(yml.contains(&format!("port: {KUBELET_PORT_BASE}")));
-        assert!(yml.contains(&format!("healthzPort: {HEALTHZ_PORT_BASE}")));
-        assert!(yml.contains("resolvConf: \"/run/systemd/resolve/resolv.conf\""));
+    }
+
+    #[test]
+    fn rootless_config_template_renders() {
+        let yml = template(Some("/tmp/kubelet/node-0/pods"), true);
+        assert_eq!(
+            yml,
+            RENDERED
+                .replace(
+                    "{pod_logs_dir}",
+                    "podLogsDir: \"/tmp/kubelet/node-0/pods\"\n"
+                )
+                .replace(
+                    "{feature_gates}",
+                    "featureGates:\n  KubeletInUserNamespace: true\n"
+                )
+        );
+        // The kubelet takes the cgroup driver from the CRI runtime
+        assert!(!yml.contains("cgroupDriver"));
     }
 
     #[test]
@@ -327,28 +414,5 @@ mod tests {
     fn component_name_per_node() {
         assert_eq!(KubeletComponent::new(0).name(), "Kubelet (node 0)");
         assert_eq!(KubeletComponent::new(3).name(), "Kubelet (node 3)");
-    }
-
-    #[test]
-    fn rootless_config_template_renders() {
-        let yml = format!(
-            include_str!("assets/kubelet-rootless.yml"),
-            ca = "/tmp/ca.pem",
-            dns = "10.10.64.2",
-            cidr = "10.10.128.0/18",
-            cert = "/tmp/kubelet.pem",
-            key = "/tmp/kubelet-key.pem",
-            cri_socket = "unix:///run/crio/crio.sock",
-            pod_logs_dir = "/tmp/kubelet/node-0/pods",
-            port = KUBELET_PORT_BASE,
-            healthzPort = HEALTHZ_PORT_BASE,
-            resolv_conf = "/run/systemd/resolve/resolv.conf",
-        );
-        assert!(yml.contains("kind: KubeletConfiguration"));
-        // The kubelet takes the cgroup driver from the CRI runtime
-        assert!(!yml.contains("cgroupDriver"));
-        assert!(yml.contains("podLogsDir: \"/tmp/kubelet/node-0/pods\""));
-        assert!(yml.contains("containerRuntimeEndpoint: \"unix:///run/crio/crio.sock\""));
-        assert!(yml.contains("KubeletInUserNamespace: true"));
     }
 }

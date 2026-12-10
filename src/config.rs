@@ -78,12 +78,23 @@ pub(crate) enum CriRuntime {
     Containerd,
 }
 
+impl CriRuntime {
+    /// All supported CRI runtimes.
+    pub(crate) const ALL: [CriRuntime; 2] = [CriRuntime::Crio, CriRuntime::Containerd];
+
+    /// The executable name, which is also the name of its directory in the
+    /// run root.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            CriRuntime::Crio => "crio",
+            CriRuntime::Containerd => "containerd",
+        }
+    }
+}
+
 impl fmt::Display for CriRuntime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            CriRuntime::Crio => write!(f, "crio"),
-            CriRuntime::Containerd => write!(f, "containerd"),
-        }
+        f.write_str(self.name())
     }
 }
 

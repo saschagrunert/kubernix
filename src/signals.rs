@@ -11,19 +11,23 @@
 //! kubernix receives as well, and on an SSH hangup both the kernel and the
 //! login shell send SIGHUP.
 
+use crate::{Config, process, progress::Progress};
 use anyhow::{Result, bail};
-use log::debug;
+use log::{debug, warn};
 use signal_hook::{
     consts::signal::{SIGHUP, SIGINT, SIGQUIT, SIGTERM},
     iterator::Signals,
 };
 use std::{
+    fs,
+    io::ErrorKind,
     os::raw::c_int,
+    path::{Path, PathBuf},
     sync::{
         Arc, LazyLock, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
-    thread,
+    thread::{self, sleep},
     time::{Duration, Instant},
 };
 
@@ -113,6 +117,127 @@ pub fn check() -> Result<()> {
     Ok(())
 }
 
+/// The lifecycle stage of the cluster, which decides how the force quit
+/// watcher reports the first termination signal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Stage {
+    Bootstrap,
+    Running,
+    Cleanup,
+    Done,
+}
+
+static STAGE: AtomicU8 = AtomicU8::new(Stage::Bootstrap as u8);
+
+/// Set once the first termination signal got reported, or the cleanup
+/// started because of it.
+static SIGNAL_NOTICED: AtomicBool = AtomicBool::new(false);
+
+/// The restore of the hosts file, which a force quit still does.
+pub(crate) type HostsRestore = Box<dyn FnOnce() + Send>;
+static FORCE_QUIT_HOSTS: Mutex<Option<HostsRestore>> = Mutex::new(None);
+
+impl Stage {
+    fn get() -> Self {
+        match STAGE.load(Ordering::SeqCst) {
+            0 => Stage::Bootstrap,
+            1 => Stage::Running,
+            2 => Stage::Cleanup,
+            _ => Stage::Done,
+        }
+    }
+
+    pub(crate) fn set(self) {
+        STAGE.store(self as u8, Ordering::SeqCst);
+    }
+}
+
+/// Set the restore of the hosts file, which a force quit still does.
+pub(crate) fn set_hosts_restore(restore: HostsRestore) {
+    if let Ok(mut hosts) = FORCE_QUIT_HOSTS.lock() {
+        *hosts = Some(restore);
+    }
+}
+
+/// Enter the cleanup stage, which reports another termination signal as
+/// force quit. A signal which caused the cleanup counts as noticed.
+pub(crate) fn enter_cleanup() {
+    if requested() {
+        SIGNAL_NOTICED.store(true, Ordering::SeqCst);
+    }
+    Stage::Cleanup.set();
+}
+
+/// Force quit on another termination signal during the bootstrap or
+/// the cleanup. If the cleanup did not start because of a signal, for
+/// example after the shell exited, it takes two signals. The force quit
+/// removes the `pid_file` and explains the leftover CRI storage below the
+/// `rootless_root` of a rootless cluster.
+pub(crate) fn watch_force_quit(pid_file: PathBuf, rootless_root: Option<PathBuf>) {
+    thread::spawn(move || {
+        loop {
+            sleep(Duration::from_millis(50));
+            let stage = Stage::get();
+            if stage == Stage::Done {
+                return;
+            }
+            if forced() {
+                force_quit(&pid_file, rootless_root.as_deref());
+            }
+            if requested() && !SIGNAL_NOTICED.swap(true, Ordering::SeqCst) {
+                match stage {
+                    Stage::Bootstrap => warn!(
+                        "Received termination signal, aborting the bootstrap, \
+                         send another one to force quit"
+                    ),
+                    Stage::Cleanup => warn!(
+                        "Received termination signal during the cleanup, \
+                         send another one to force quit"
+                    ),
+                    Stage::Running | Stage::Done => {}
+                }
+            }
+        }
+    });
+}
+
+/// Kill all process groups, restore the hosts file, remove the PID
+/// file and exit, which releases the lock.
+fn force_quit(pid_file: &Path, rootless_root: Option<&Path>) -> ! {
+    warn!(
+        "Received another termination signal, force quitting, pods, node containers, \
+         mounts, network interfaces and firewall rules may need a manual cleanup"
+    );
+    process::kill_all();
+    if let Some(restore) = FORCE_QUIT_HOSTS.lock().ok().and_then(|mut r| r.take()) {
+        restore();
+    }
+    if let Err(e) = fs::remove_file(pid_file)
+        && e.kind() != ErrorKind::NotFound
+    {
+        warn!("Unable to remove '{}': {}", pid_file.display(), e);
+    }
+    if let Some(root) = rootless_root {
+        warn!("{}", rootless_storage_hint(root));
+    }
+    if let Some(p) = Progress::get() {
+        p.abandon();
+    }
+    std::process::exit(1);
+}
+
+/// The hint for the CRI storage which a rootless force quit leaves
+/// behind, since only a user namespace can remove it.
+fn rootless_storage_hint(root: &Path) -> String {
+    format!(
+        "The rootless CRI storage contains files of subordinate users, the next \
+         start in the same run directory removes it, or remove the run directory \
+         with: {}",
+        Config::remove_command(root, true)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +289,14 @@ mod tests {
         s.shell.store(false, Ordering::SeqCst);
         s.record(SIGINT, t + DUPLICATE_WINDOW);
         assert!(s.forced.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn rootless_storage_hint_quotes_root() {
+        let hint = rootless_storage_hint(Path::new("/run dir"));
+        assert!(
+            hint.ends_with("unshare --map-auto --map-root-user rm -rf '/run dir'"),
+            "{hint}"
+        );
     }
 }

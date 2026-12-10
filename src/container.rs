@@ -22,7 +22,6 @@ use std::{
     ffi::OsStr,
     fmt::Display,
     fs,
-    io::ErrorKind,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -83,10 +82,6 @@ const REGISTRY_CERT_DIRS: [&str; 3] = [
     "/etc/docker/certs.d",
 ];
 
-/// The amount of error output lines of a failed container runtime command
-/// which get included in the error.
-const STDERR_TAIL_LINES: usize = 20;
-
 /// The Nix store, which gets mounted read-only into the node containers.
 const NIX_STORE: &str = "/nix/store";
 
@@ -141,15 +136,6 @@ impl Container {
         // Nothing needs to be done on single node or rootless runs
         if !config.multi_node() || config.is_rootless() {
             return Ok(());
-        }
-
-        // Older versions wrote a Dockerfile into the run root, which is not
-        // needed any more.
-        let dockerfile = config.root().join("Dockerfile");
-        if let Err(e) = fs::remove_file(&dockerfile)
-            && e.kind() != ErrorKind::NotFound
-        {
-            return Err(e).with_context(|| format!("Unable to remove '{}'", dockerfile.display()));
         }
 
         // The stale containers of the run directory are gone already, see
@@ -212,7 +198,7 @@ impl Container {
             System::root_id(config.root())
         );
         let output = command(&["ps", "--all", "--quiet", &filter])?;
-        Self::check_output(&output, "Unable to list the node containers")?;
+        process::check_output(&output, "Unable to list the node containers")?;
         let stdout = String::from_utf8_lossy(&output.stdout);
         let ids: Vec<&str> = stdout.split_whitespace().collect();
         if ids.is_empty() {
@@ -222,7 +208,7 @@ impl Container {
         info!("Removing {} stale node container(s)", ids.len());
         let mut args = vec!["rm", "--force"];
         args.extend(ids);
-        Self::check_output(&command(&args)?, "Unable to remove stale node containers")
+        process::check_output(&command(&args)?, "Unable to remove stale node containers")
     }
 
     /// Remove the node containers of versions before 1.0, which are named
@@ -241,7 +227,7 @@ impl Container {
         );
         let mut args = vec!["rm", "--force"];
         args.extend(names.iter().map(String::as_str));
-        Self::check_output(
+        process::check_output(
             &Self::runtime_command(config, path)?(&args)?,
             "Unable to remove the node containers of an older version",
         )
@@ -258,7 +244,7 @@ impl Container {
             &["ps", format]
         };
         let output = command(args)?;
-        Self::check_output(&output, "Unable to list the containers")?;
+        process::check_output(&output, "Unable to list the containers")?;
         Ok(Self::legacy_names(&String::from_utf8_lossy(&output.stdout)))
     }
 
@@ -337,36 +323,6 @@ impl Container {
         })
     }
 
-    /// Fail with the tail of the error output if the command failed.
-    fn check_output(output: &Output, message: &str) -> Result<()> {
-        if !output.status.success() {
-            bail!(
-                "{} (exit: {}){}",
-                message,
-                output.status,
-                Self::stderr_tail(&output.stderr)
-            );
-        }
-        Ok(())
-    }
-
-    /// The last lines of the error output of a container runtime command,
-    /// prefixed for appending them to an error message.
-    fn stderr_tail(stderr: &[u8]) -> String {
-        let stderr = String::from_utf8_lossy(stderr);
-        let lines: Vec<&str> = stderr
-            .lines()
-            .map(str::trim_end)
-            .filter(|line| !line.is_empty())
-            .collect();
-        let tail = &lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..];
-        if tail.is_empty() {
-            String::new()
-        } else {
-            format!(":\n{}", tail.join("\n"))
-        }
-    }
-
     /// Run a container runtime command which writes `stdin` to the
     /// runtime. Its output gets inherited on debug log levels, otherwise the
     /// tail of its error output becomes part of the error. It stops on
@@ -385,7 +341,7 @@ impl Container {
         });
         let output = process::run_cancelable(cmd, stdin, signals::requested)
             .with_context(|| format!("Unable to run '{}'", config.container_runtime()))?;
-        Self::check_output(&output, message)
+        process::check_output(&output, message)
     }
 
     /// Build the node image from the custom Dockerfile, using its directory
@@ -507,7 +463,7 @@ impl Container {
         identifier: &str,
         process_name: &str,
         container_name: &str,
-        args: &[&str],
+        args: &[impl AsRef<str>],
         env: &[(&str, &str)],
     ) -> Result<Process> {
         let runtime_args = Self::runtime_args(config)?;
@@ -579,7 +535,7 @@ impl Container {
 
         // Add the image and the user provided args
         args_vec.push(image);
-        args_vec.extend(args);
+        args_vec.extend(args.iter().map(AsRef::as_ref));
 
         // Start the process
         trace!("Container runtime start args: {args_vec:?}");
@@ -706,7 +662,7 @@ impl Container {
         identifier: &str,
         process_name: &str,
         container_name: &str,
-        args: &[&str],
+        args: &[impl AsRef<str>],
     ) -> Result<Process> {
         // Prepare the args
         let runtime_args = Self::runtime_args(config)?;
@@ -715,7 +671,7 @@ impl Container {
         let name = Self::container_name(config, container_name);
         let executable = System::find_executable(process_name)?.display().to_string();
         args_vec.extend(["exec", &name, &executable]);
-        args_vec.extend(args);
+        args_vec.extend(args.iter().map(AsRef::as_ref));
 
         // Run as usual process
         trace!("Container runtime exec args: {args_vec:?}");
@@ -1220,17 +1176,6 @@ mod tests {
     }
 
     #[test]
-    fn stderr_tail_keeps_last_lines() {
-        assert_eq!(Container::stderr_tail(b""), "");
-        assert_eq!(Container::stderr_tail(b"\n  \n"), "");
-        assert_eq!(Container::stderr_tail(b"a\n\nb  \n"), ":\na\nb");
-        let long: String = (0..30).map(|i| format!("line {i}\n")).collect();
-        let tail = Container::stderr_tail(long.as_bytes());
-        assert!(tail.starts_with(":\nline 10\n"));
-        assert!(tail.ends_with("line 29"));
-    }
-
-    #[test]
     fn run_with_output_includes_stderr() -> Result<()> {
         let c = crate::config::tests::parse(&["--log-level=info"])?;
         let err = Container::run_with_output(
@@ -1244,10 +1189,7 @@ mod tests {
         )
         .unwrap_err();
         let err = format!("{err:#}");
-        assert!(
-            err.starts_with("Unable to run (exit: exit status: 3):"),
-            "{err}"
-        );
+        assert!(err.starts_with("Unable to run (exit status: 3):"), "{err}");
         assert!(err.ends_with("first\nlast"), "{err}");
 
         Container::run_with_output(&c, Command::new("sh").args(["-c", "cat"]), Some(b"x"), "")?;

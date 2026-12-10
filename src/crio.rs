@@ -7,62 +7,24 @@
 
 use crate::{
     Config,
-    component::{ClusterContext, Component, Phase},
-    container::{Container, NodeContainer},
-    cri::{self, CriSocket, NriPaths, RuntimePaths},
+    config::CriRuntime,
+    container::Container,
+    cri::{self, CriInstance, CriSocket, NriPaths, RuntimePaths},
     network::Network,
     node::Node,
-    process::{Process, ProcessState, Stoppable},
+    process::ProcessState,
     system::System,
     write_if_changed,
 };
-use anyhow::{Context, Result};
+use anyhow::Context;
 use std::{
     fs::create_dir_all,
     path::{Path, PathBuf},
 };
 
-/// Component wrapper for registry-based startup (per-node).
-pub struct CrioComponent {
-    node: u8,
-    name: String,
-}
+/// The configuration and startup of CRI-O.
+pub struct Crio;
 
-impl CrioComponent {
-    /// Create a new CRI-O component for the given node index.
-    pub fn new(node: u8) -> Self {
-        Self {
-            node,
-            name: format!("CRI-O (node {node})"),
-        }
-    }
-}
-
-impl Component for CrioComponent {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn phase(&self) -> Phase {
-        // CRI-O only needs etcd/apiserver to be up, not the controllers,
-        // so it starts in the Controller phase alongside scheduler/CM.
-        Phase::Controller
-    }
-
-    fn start(&self, ctx: &ClusterContext<'_>) -> ProcessState {
-        Crio::start(ctx.config, self.node, ctx.network)
-    }
-}
-
-/// Manages a CRI-O process and its associated socket for a single node.
-pub struct Crio {
-    process: Process,
-    socket: CriSocket,
-    container: Option<NodeContainer>,
-    node_name: String,
-}
-
-const CRIO: &str = "crio";
 const CONMONRS: &str = "conmonrs";
 
 /// Registries for short image names, which CRI-O resolves via the
@@ -90,14 +52,14 @@ impl Crio {
         let paths = RuntimePaths::resolve(config)?;
         let conmonrs = System::find_executable(CONMONRS)?.display().to_string();
 
-        let dir = Self::path(config, network, node);
+        let dir = cri::node_dir(config, network, node, CriRuntime::Crio);
         let config_dir = dir.join("crio.conf.d");
         let config_file = config_dir.join("crio.conf");
         let registries_file = dir.join("registries.conf");
         let registries_dir = dir.join("registries.conf.d");
         let storage_file = dir.join("storage.conf");
         let network_dir = dir.join("cni");
-        let socket = Self::socket(config, network, node)?;
+        let socket = cri::socket(config, network, node, CriRuntime::Crio)?;
         let run_dir = Self::run_dir(config, node);
         let nri = NriPaths::new(&dir)?;
 
@@ -135,26 +97,18 @@ impl Crio {
         cri::write_cni_config(&network_dir, &node_name, node, network, false)?;
         cri::reset_ipam_data(&network_dir)?;
         let args = Self::args(&config_dir, &registries_file, &registries_dir);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let storage_file = storage_file.display().to_string();
         let env = [(STORAGE_CONF_ENV, storage_file.as_str())];
 
-        let mut process = if config.multi_node() && !config.is_rootless() {
-            // Run inside a container
-            let identifier = format!("CRI-O {node_name}");
-            Container::start(config, &dir, &identifier, CRIO, &node_name, &args, &env)?
-        } else {
-            Process::start_with_env(&dir, "CRI-O", CRIO, &args, &env)?
-        };
-        let container = Container::node(config, &node_name);
-        process.wait_ready("No systemd watchdog enabled")?;
-
-        Ok(Box::new(Self {
-            process,
-            socket,
-            container,
-            node_name,
-        }))
+        CriInstance::start(
+            config,
+            network,
+            node,
+            CriRuntime::Crio,
+            &args,
+            &env,
+            "No systemd watchdog enabled",
+        )
     }
 
     /// The command line arguments of CRI-O. The main configuration file
@@ -275,11 +229,6 @@ impl Crio {
         items + "\n"
     }
 
-    /// Retrieve the CRI socket
-    pub fn socket(config: &Config, network: &Network, node: u8) -> Result<CriSocket> {
-        CriSocket::new(Self::path(config, network, node).join("crio.sock"))
-    }
-
     /// Retrieve the temporary directory of the node, which is unique per run
     /// root and node.
     fn run_dir(config: &Config, node: u8) -> PathBuf {
@@ -287,45 +236,13 @@ impl Crio {
             .join(System::root_id(config.root()))
             .join(node.to_string())
     }
-
-    /// Retrieve the working path for the node
-    fn path(config: &Config, network: &Network, node: u8) -> PathBuf {
-        config
-            .root()
-            .join(CRIO)
-            .join(Node::name(config, network, node))
-    }
-}
-
-impl Stoppable for Crio {
-    fn stop(&mut self) -> Result<()> {
-        // Always stop the process, even if the workloads cannot be removed,
-        // for example because CRI-O crashed.
-        let removed = cri::remove_all_containers("CRI-O", &self.socket, &self.node_name)
-            .with_context(|| format!("Unable to remove CRI-O containers on {}", self.node_name));
-        let stopped = self.process.stop();
-        cri::kill_leftover_monitors(&self.socket, &self.node_name);
-        if let Some(container) = &mut self.container {
-            container.remove();
-        }
-        removed.and(stopped)
-    }
-
-    fn died(&mut self) -> bool {
-        self.process.died()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::OciRuntime;
-
-    #[test]
-    fn component_name_per_node() {
-        assert_eq!(CrioComponent::new(0).name(), "CRI-O (node 0)");
-        assert_eq!(CrioComponent::new(2).name(), "CRI-O (node 2)");
-    }
+    use anyhow::Result;
 
     fn test_paths() -> RuntimePaths {
         RuntimePaths {
@@ -353,7 +270,7 @@ mod tests {
     }
 
     fn render_with(config: &Config, paths: &RuntimePaths) -> Result<toml::Value> {
-        let dir = config.root().join(CRIO).join("node");
+        let dir = config.root().join(CriRuntime::Crio.name()).join("node");
         let socket = CriSocket::new(dir.join("crio.sock"))?;
         let run_dir = Crio::run_dir(config, 0);
         let nri = NriPaths::new(&dir)?;
