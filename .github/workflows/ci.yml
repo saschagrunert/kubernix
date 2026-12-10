@@ -6,13 +6,18 @@ on:
       - "v*"
     branches:
       - main
+  # Weekly, to report new advisories and outdated dependencies without
+  # waiting for an unrelated pull request
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch: {}
 
 # Jobs which need more declare it themselves.
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -27,9 +32,10 @@ jobs:
     if: always()
     needs:
       - build
+      - build-nri
       - build-static
       - docs
-      - lint-audit
+      - lint-actionlint
       - lint-clippy
       - lint-deny
       - lint-dependencies
@@ -51,19 +57,12 @@ jobs:
             [ "$result" = success ] || exit 1
           done
 
+  # The dynamic release build of make build-release and cargo install, which
+  # differs from build-static. Clippy and the tests compile the debug profile,
+  # but do not link the binary.
   build:
-    name: build / ${{ matrix.profile }}
+    name: build / release
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - profile: debug
-            make_target: build
-            cache_suffix: ""
-          - profile: release
-            make_target: build-release
-            cache_suffix: "-release"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -73,8 +72,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo${{ matrix.cache_suffix }}-${{ hashFiles('**/Cargo.lock') }}
-      - run: make ${{ matrix.make_target }}
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+      - run: make build-release
 
   # Native builds on both architectures, since cargo auditable does not work
   # with cross. The embedded dependency list is the source of the release SBOMs.
@@ -94,9 +93,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: cargo-auditable@0.7.7
+          tool: cargo-auditable@0.7.8
       # Release binaries get built from scratch.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -116,7 +115,7 @@ jobs:
     name: deploy / release
     runs-on: ubuntu-latest
     needs: all-checks
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     # Protection rules like required reviewers can be added to this
     # environment in the repository settings.
     environment: release
@@ -148,7 +147,7 @@ jobs:
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         id: syft
         with:
-          syft-version: v1.55.0
+          syft-version: v1.57.2
       # The SBOMs list the dependencies embedded by cargo auditable, so only
       # what is linked into each binary. The SPDX version is pinned to keep the
       # attestation predicate type stable.
@@ -171,7 +170,7 @@ jobs:
           cat SHA256SUMS
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.4
+          cosign-release: v3.1.6
       # SHA256SUMS covers all other assets, so a single signature is enough.
       - name: Sign checksums
         working-directory: release
@@ -200,6 +199,9 @@ jobs:
   docs:
     name: docs / build
     runs-on: ubuntu-latest
+    env:
+      # Broken intra-doc links must not get published
+      RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links -D rustdoc::private_intra_doc_links
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -220,7 +222,7 @@ jobs:
     name: docs / publish
     runs-on: ubuntu-latest
     needs: docs
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     steps:
@@ -261,16 +263,6 @@ jobs:
           components: rustfmt
       - run: make lint-rustfmt
 
-  lint-audit:
-    name: lint / audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-        with:
-          tool: cargo-audit
-      - run: make lint-audit
-
   lint-deny:
     name: lint / deny
     runs-on: ubuntu-latest
@@ -284,6 +276,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: make lint-dependencies
+
+  # Only on schedule or on demand and not part of all checks, since a new
+  # upstream release must not fail pull requests.
+  lint-dependencies-upstream:
+    name: lint / dependencies / upstream
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: make lint-dependencies-upstream
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # actionlint also runs shellcheck on the scripts of the workflow.
+  lint-actionlint:
+    name: lint / actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+      - run: nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck -c make lint-actionlint
 
   # Regenerates the README versions table and formats the files via prettier
   # from the nixpkgs of flake.lock. The nixpkgs bumps of dependabot do neither,
@@ -392,9 +409,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov@0.9.4
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -410,10 +427,44 @@ jobs:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # The nri-logger sample plugin, which registers from the host in the
+  # integration test, built once with the Go of the pinned nixpkgs for the
+  # x86_64 legs. All integration legs wait for it, so the fetch retries.
+  build-nri:
+    name: build / nri plugin
+    runs-on: ubuntu-latest
+    env:
+      NRI_COMMIT: 5df40b41f7a269412ea74505265b9142c4d4ecb5 # v0.12.5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+      - run: |
+          git init -q "$RUNNER_TEMP/nri"
+          for attempt in 1 2 3; do
+            git -C "$RUNNER_TEMP/nri" fetch -q --depth 1 https://github.com/containerd/nri "$NRI_COMMIT" && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 10
+          done
+          git -C "$RUNNER_TEMP/nri" checkout -q FETCH_HEAD
+          mkdir "$RUNNER_TEMP/nri-logger"
+          cd "$RUNNER_TEMP/nri/plugins/logger"
+          nix shell --inputs-from "$GITHUB_WORKSPACE" nixpkgs#go -c env CGO_ENABLED=0 GOARCH=amd64 \
+            go build -o "$RUNNER_TEMP/nri-logger/nri-logger-x86_64" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nri-logger
+          path: ${{ runner.temp }}/nri-logger
+
   test-integration:
     name: test / integration / ${{ matrix.cri_runtime }} / ${{ matrix.oci_runtime }} / ${{ matrix.mode }}${{ matrix.rootless && ' / rootless' || '' }}${{ matrix.nri && ' / nri' || '' }}${{ matrix.arch == 'aarch64' && ' / aarch64' || '' }}
     runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
-    needs: build-static
+    needs:
+      - build-nri
+      - build-static
     strategy:
       fail-fast: false
       matrix:
@@ -464,7 +515,7 @@ jobs:
             mode: multi
             rootless: true
             nri: true
-          # Variants of single options, named by their mode
+          # Variants of options, named by their mode
           - arch: x86_64
             cri_runtime: crio
             oci_runtime: crun
@@ -474,10 +525,19 @@ jobs:
           - arch: x86_64
             cri_runtime: containerd
             oci_runtime: crun
-            mode: cidr
+            mode: cidr-packages
             nodes: 1
             rootless: false
             cidr: 172.30.0.0/20
+            packages: hello
+          - arch: x86_64
+            cri_runtime: crio
+            oci_runtime: runc
+            mode: docker-dockerfile
+            nodes: 2
+            rootless: false
+            container_runtime: docker
+            dockerfile: true
           - arch: x86_64
             cri_runtime: crio
             oci_runtime: runc
@@ -527,6 +587,11 @@ jobs:
       LOG_FORMAT: ${{ matrix.log_format || 'text' }}
       ROOTLESS: ${{ matrix.rootless }}
       NRI: ${{ matrix.nri || false }}
+      PACKAGES: ${{ matrix.packages || '' }}
+      DOCKERFILE: ${{ matrix.dockerfile || false }}
+      # Passed to kubernix via --container-runtime on the first start (later
+      # starts use the stored configuration) and used by check-leftovers
+      CONTAINER_RUNTIME: ${{ matrix.container_runtime || 'podman' }}
       # Used by the scripts to read the state of a root cluster
       SUDO: ${{ !matrix.rootless && 'sudo' || '' }}
       CHECK_CONTAINERS: ${{ !matrix.rootless && matrix.nodes > 1 }}
@@ -536,7 +601,8 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      - uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
+      # No magic-nix-cache: the parallel legs exceed its rate limit, and all
+      # runtime paths are on cache.nixos.org anyway.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kubernix-${{ matrix.arch }}
@@ -554,19 +620,25 @@ jobs:
           echo "Using the run root $root"
           echo "KUBERNIX_ROOT=$root" >> "$GITHUB_ENV"
           echo "KUBECONFIG=$root/kubeconfig/admin.kubeconfig" >> "$GITHUB_ENV"
-      # The nri-logger sample plugin, which registers from the host in the
-      # integration test, built with the Go of the pinned nixpkgs
-      - name: Build the NRI plugin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: ${{ matrix.nri }}
-        env:
-          NRI_COMMIT: 5df40b41f7a269412ea74505265b9142c4d4ecb5 # v0.12.5
+        with:
+          name: nri-logger
+          path: ${{ runner.temp }}/nri
+      - name: Prepare the NRI plugin
+        if: ${{ matrix.nri }}
         run: |
-          git init -q "$RUNNER_TEMP/nri"
-          git -C "$RUNNER_TEMP/nri" fetch -q --depth 1 https://github.com/containerd/nri "$NRI_COMMIT"
-          git -C "$RUNNER_TEMP/nri" checkout -q FETCH_HEAD
-          (cd "$RUNNER_TEMP/nri/plugins/logger" &&
-            nix shell --inputs-from "$GITHUB_WORKSPACE" nixpkgs#go -c env CGO_ENABLED=0 go build -o "$RUNNER_TEMP/nri-logger" .)
-          echo "NRI_PLUGIN=$RUNNER_TEMP/nri-logger" >> "$GITHUB_ENV"
+          chmod +x "$RUNNER_TEMP/nri/nri-logger-${{ matrix.arch }}"
+          echo "NRI_PLUGIN=$RUNNER_TEMP/nri/nri-logger-${{ matrix.arch }}" >> "$GITHUB_ENV"
+      # A node image with a marker file, which the test checks in the node
+      # containers. The Dockerfile has a directory of its own as build context.
+      - name: Create a custom Dockerfile
+        if: ${{ matrix.dockerfile }}
+        run: |
+          mkdir "$RUNNER_TEMP/node-image"
+          printf '%s\n' 'FROM registry.k8s.io/e2e-test-images/busybox:1.38.0-1' \
+            'RUN mkdir /kubernix-custom-image' > "$RUNNER_TEMP/node-image/Dockerfile"
+          echo "DOCKERFILE_PATH=$RUNNER_TEMP/node-image/Dockerfile" >> "$GITHUB_ENV"
       - name: Set hostname
         if: ${{ !matrix.rootless }}
         run: |
@@ -590,11 +662,13 @@ jobs:
           TEST_TIMEOUT: 840
         run: |
           if [ "$ROOTLESS" = true ]; then AS_ROOT=(); else AS_ROOT=(sudo -E env "PATH=$PATH"); fi
-          NRI_ARGS=()
-          if [ "$NRI" = true ]; then NRI_ARGS=(--nri); fi
+          ARGS=(--container-runtime="$CONTAINER_RUNTIME")
+          if [ "$NRI" = true ]; then ARGS+=(--nri); fi
+          if [ -n "$PACKAGES" ]; then ARGS+=(--packages="$PACKAGES"); fi
+          if [ "$DOCKERFILE" = true ]; then ARGS+=(--dockerfile="$DOCKERFILE_PATH"); fi
           "${AS_ROOT[@]}" ./kubernix --root="$KUBERNIX_ROOT" --log-level=debug --log-format="$LOG_FORMAT" \
             --no-shell --nodes="$NODES" --cri-runtime="$CRI_RUNTIME" --oci-runtime="$OCI_RUNTIME" \
-            --cidr="$CIDR" --addons="$ADDONS" "${NRI_ARGS[@]}" > >(tee "$RUNNER_TEMP/kubernix.log") 2>&1 &
+            --cidr="$CIDR" --addons="$ADDONS" "${ARGS[@]}" > >(tee "$RUNNER_TEMP/kubernix.log") 2>&1 &
           KUBERNIX_PID=$!
           # In root mode this is the PID of sudo, which an unprivileged
           # kill -0 cannot probe, so check /proc instead.
@@ -613,6 +687,20 @@ jobs:
           done
           echo "Cluster is up, running checks"
           contrib/integration-test "$NODES" "$CRI_RUNTIME" "$OCI_RUNTIME"
+          if [ "$DOCKERFILE" = true ]; then
+            names=$(sudo "$CONTAINER_RUNTIME" ps --filter label=kubernix.root --format '{{.Names}}')
+            mapfile -t containers < <(grep . <<<"$names" || true)
+            if [ "${#containers[@]}" -ne "$NODES" ]; then
+              echo "::error::Found ${#containers[@]} node containers instead of $NODES"
+              exit 1
+            fi
+            for container in "${containers[@]}"; do
+              if ! sudo "$CONTAINER_RUNTIME" exec "$container" test -d /kubernix-custom-image; then
+                echo "::error::Node container $container does not use the custom image"
+                exit 1
+              fi
+            done
+          fi
           # $KUBERNIX_PID is the outermost process (sudo or the rootless
           # wrapper chain), kubernix stop signals the kubernix process itself.
           rc=0
@@ -685,6 +773,19 @@ jobs:
             exit 1
           fi
           "${AS_ROOT[@]}" ./kubernix --root="$KUBERNIX_ROOT" shell -- kubectl get nodes
+          # The packages of the stored configuration are part of the shell
+          if [ -n "$PACKAGES" ]; then
+            rc=0
+            out=$("${AS_ROOT[@]}" ./kubernix --root="$KUBERNIX_ROOT" shell -- hello) || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::hello from --packages exited with $rc in kubernix shell"
+              exit 1
+            fi
+            if [ "$out" != "Hello, world!" ]; then
+              echo "::error::Unexpected output of hello from --packages: $out"
+              exit 1
+            fi
+          fi
           rc=0
           "${AS_ROOT[@]}" ./kubernix --root="$KUBERNIX_ROOT" shell -- sh -c 'exit 42' || rc=$?
           if [ "$rc" -ne 42 ]; then

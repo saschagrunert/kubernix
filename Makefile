@@ -3,17 +3,39 @@ ARGS ?=
 # SUDO='sudo -E env "PATH=$$PATH"' to run it as root instead, which keeps the
 # PATH to find nix also with the secure_path of sudo (make turns $$ into $).
 SUDO ?=
-ZEITGEIST_VERSION ?= v0.8.0
+ZEITGEIST_VERSION ?= v0.11.0
 HOST_ARCH ?= $(shell uname -m)
 ZEITGEIST_ARCH ?= $(subst aarch64,arm64,$(subst x86_64,amd64,$(HOST_ARCH)))
-# Checksums of the zeitgeist release binaries, update them together with
+# Checksums of the zeitgeist release binaries (zeitgeist for local checks,
+# zeitgeist-remote for upstream checks), update them together with
 # ZEITGEIST_VERSION from the verified checksums.txt of the release:
 #   cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
 #     --certificate-identity https://github.com/kubernetes-sigs/zeitgeist/.github/workflows/release.yml@refs/tags/<version> \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
-ZEITGEIST_SHA256_amd64 := b004b91e0ad881732f2ba0e63def2e3c35950323e221b50c50cbad75b3f5c2b1
-ZEITGEIST_SHA256_arm64 := 52e3b1af8ce2fc304b21cfa380a37bc1c4c6a48015063fdbeab6516123804e55
-ZEITGEIST_SHA256 ?= $(ZEITGEIST_SHA256_$(ZEITGEIST_ARCH))
+# Override ZEITGEIST_SHA256_<binary>_<arch> together with ZEITGEIST_VERSION.
+ZEITGEIST_SHA256_zeitgeist_amd64 ?= ebad20e594b6b85dbf189a7fbaeca679d3ad20b2d584a44b4f233d550678b06c
+ZEITGEIST_SHA256_zeitgeist_arm64 ?= a68cae2815362b58940b7cca907f5002fa5dfeb6134eeae87d18db0ea3662f56
+ZEITGEIST_SHA256_zeitgeist-remote_amd64 ?= fefabd3197b822201228113427b9f12346a3960982fc32b20c5126124fd8d624
+ZEITGEIST_SHA256_zeitgeist-remote_arm64 ?= 478f5f0c62397f9e5c3982cbfb0b586cf4c249b2c840f1e915301d425efff448
+# The former override of the zeitgeist checksum of the host architecture
+ifdef ZEITGEIST_SHA256
+ZEITGEIST_SHA256_zeitgeist_$(ZEITGEIST_ARCH) := $(ZEITGEIST_SHA256)
+endif
+
+# Download the zeitgeist release binary $(1) unless it exists in the version
+# of ZEITGEIST_VERSION, and verify its checksum.
+define install_zeitgeist
+@test -x $(BUILD_DIR)/$(1)-$(ZEITGEIST_VERSION) || { \
+	echo "Installing $(1) $(ZEITGEIST_VERSION)..."; \
+	test -n "$(ZEITGEIST_SHA256_$(1)_$(ZEITGEIST_ARCH))" || { echo "No $(1) checksum for $(ZEITGEIST_ARCH)" >&2; exit 1; }; \
+	mkdir -p $(BUILD_DIR); \
+	curl -sSfL https://github.com/kubernetes-sigs/zeitgeist/releases/download/$(ZEITGEIST_VERSION)/$(1)-$(ZEITGEIST_ARCH)-linux \
+		-o $(BUILD_DIR)/$(1).tmp && \
+	echo "$(ZEITGEIST_SHA256_$(1)_$(ZEITGEIST_ARCH))  $(BUILD_DIR)/$(1).tmp" | sha256sum -c --quiet && \
+	chmod +x $(BUILD_DIR)/$(1).tmp && mv $(BUILD_DIR)/$(1).tmp $(BUILD_DIR)/$(1)-$(ZEITGEIST_VERSION) || \
+		{ rm -f $(BUILD_DIR)/$(1).tmp; exit 1; }; \
+}
+endef
 
 # Avoid cargo/nix warnings about HOME ownership when make itself runs as root
 # with the HOME of the invoking user (for example via sudo -E make).
@@ -122,23 +144,19 @@ lint-clippy: ## Run clippy linter.
 lint-rustfmt: ## Check code formatting.
 	cargo fmt --check
 
-.PHONY: lint-audit
-lint-audit: ## Audit dependencies for security vulnerabilities.
-	cargo audit
-
 .PHONY: lint-dependencies
 lint-dependencies: ## Validate dependency versions via zeitgeist.
-	@test -x $(BUILD_DIR)/zeitgeist || { \
-		echo "Installing zeitgeist $(ZEITGEIST_VERSION)..."; \
-		test -n "$(ZEITGEIST_SHA256)" || { echo "No zeitgeist checksum for $(ZEITGEIST_ARCH)" >&2; exit 1; }; \
-		mkdir -p $(BUILD_DIR); \
-		curl -sSfL https://github.com/kubernetes-sigs/zeitgeist/releases/download/$(ZEITGEIST_VERSION)/zeitgeist-$(ZEITGEIST_ARCH)-linux \
-			-o $(BUILD_DIR)/zeitgeist.tmp && \
-		echo "$(ZEITGEIST_SHA256)  $(BUILD_DIR)/zeitgeist.tmp" | sha256sum -c --quiet && \
-		chmod +x $(BUILD_DIR)/zeitgeist.tmp && mv $(BUILD_DIR)/zeitgeist.tmp $(BUILD_DIR)/zeitgeist || \
-		{ rm -f $(BUILD_DIR)/zeitgeist.tmp; exit 1; }; \
-	}
-	$(BUILD_DIR)/zeitgeist validate --local-only --base-path . --config dependencies.yaml
+	$(call install_zeitgeist,zeitgeist)
+	$(BUILD_DIR)/zeitgeist-$(ZEITGEIST_VERSION) validate --local-only --base-path . --config dependencies.yaml
+
+.PHONY: lint-dependencies-upstream
+lint-dependencies-upstream: ## Check the dependencies for newer upstream versions via zeitgeist (set GITHUB_TOKEN).
+	$(call install_zeitgeist,zeitgeist-remote)
+	@# zeitgeist only reports available updates, so fail on them explicitly
+	@out=$$($(BUILD_DIR)/zeitgeist-remote-$(ZEITGEIST_VERSION) validate --local-only=false --base-path . --config dependencies.yaml 2>&1) || \
+		{ echo "$$out"; exit 1; }; \
+	echo "$$out"; \
+	if echo "$$out" | grep -q 'Update available'; then exit 1; fi
 
 .PHONY: lint-deny
 lint-deny: ## Check licenses and duplicate dependencies via cargo-deny.
@@ -150,6 +168,10 @@ SHELL_SCRIPTS := \
 	contrib/prepare-system \
 	hack/update-readme-versions.sh \
 	src/assets/oci-rootless.sh
+
+.PHONY: lint-actionlint
+lint-actionlint: ## Lint the GitHub workflows via actionlint, which runs shellcheck on their scripts.
+	actionlint
 
 .PHONY: lint-shellcheck
 lint-shellcheck: ## Lint the shell scripts via shellcheck.
@@ -168,7 +190,7 @@ lint-prettier: ## Check the formatting of the Markdown, YAML and JSON files via 
 	prettier --check .
 
 .PHONY: lint
-lint: lint-clippy lint-rustfmt lint-audit lint-deny lint-dependencies lint-shellcheck lint-vex lint-markdown lint-prettier ## Run all linters.
+lint: lint-clippy lint-rustfmt lint-deny lint-dependencies lint-shellcheck lint-actionlint lint-vex lint-markdown lint-prettier ## Run all linters.
 
 ##@ Run targets:
 

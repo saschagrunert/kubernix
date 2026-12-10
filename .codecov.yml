@@ -8,8 +8,20 @@ coverage:
   precision: 2
   round: down
   range: 50..75
+  status:
+    project:
+      default:
+        # Timing dependent code paths change the coverage by a few lines
+        # between runs, which must not fail unrelated pull requests
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        # Much of the code only runs in the integration tests, which report
+        # no coverage, so the patch coverage only informs
+        informational: true
 
 comment:
   layout: "header, diff"
   behavior: default
-  require_changes: false
+  require_changes: true

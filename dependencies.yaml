@@ -1,13 +1,23 @@
 ---
+# The images of pause and CoreDNS follow `kubeadm config images list` of the
+# pinned Kubernetes version instead of their latest upstream releases. An
+# update of zeitgeist needs the checksums in the Makefile and one of nri the
+# NRI_COMMIT in ci.yml as well, which zeitgeist upgrade does not change.
 dependencies:
   - name: zeitgeist
-    version: 0.8.0
+    version: 0.11.0
+    upstream:
+      flavour: github
+      url: kubernetes-sigs/zeitgeist
     refPaths:
       - path: Makefile
         match: ZEITGEIST_VERSION \?= v
 
   - name: pause
     version: 3.10.2
+    upstream:
+      flavour: container
+      registry: registry.k8s.io/pause
     refPaths:
       - path: src/assets/crio.conf
         match: "registry.k8s.io/pause:"
@@ -27,9 +37,11 @@ dependencies:
         match: "registry.k8s.io/coredns/coredns:v"
 
   - name: busybox
-    version: 1.36.1-1
+    version: 1.38.0-1
     refPaths:
       - path: contrib/integration-test
+        match: "registry.k8s.io/e2e-test-images/busybox:"
+      - path: .github/workflows/ci.yml
         match: "registry.k8s.io/e2e-test-images/busybox:"
 
   - name: rust
@@ -40,6 +52,45 @@ dependencies:
 
   - name: nri
     version: 0.12.5
+    upstream:
+      flavour: github
+      url: containerd/nri
     refPaths:
       - path: .github/workflows/ci.yml
         match: "NRI_COMMIT: [0-9a-f]+ # v"
+
+  - name: syft
+    version: 1.57.2
+    upstream:
+      flavour: github
+      url: anchore/syft
+    refPaths:
+      - path: .github/workflows/ci.yml
+        match: "syft-version: v"
+
+  - name: cosign
+    version: 3.1.6
+    upstream:
+      flavour: github
+      url: sigstore/cosign
+    refPaths:
+      - path: .github/workflows/ci.yml
+        match: "cosign-release: v"
+
+  - name: cargo-auditable
+    version: 0.7.8
+    upstream:
+      flavour: github
+      url: rust-secure-code/cargo-auditable
+    refPaths:
+      - path: .github/workflows/ci.yml
+        match: "tool: cargo-auditable@"
+
+  - name: cargo-llvm-cov
+    version: 0.9.4
+    upstream:
+      flavour: github
+      url: taiki-e/cargo-llvm-cov
+    refPaths:
+      - path: .github/workflows/ci.yml
+        match: "tool: cargo-llvm-cov@"
