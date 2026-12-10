@@ -5,7 +5,17 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use log::debug;
-use std::{fs::create_dir_all, net::Ipv4Addr, sync::atomic::AtomicBool};
+use std::{
+    fs::{self, create_dir_all},
+    net::Ipv4Addr,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// The directory of the addon in the run root, and its manifest in there,
+/// which also tells that a former run deployed it.
+const DIR: &str = "coredns";
+const MANIFEST: &str = "coredns.yml";
 
 // CoreDNS runs in the host network, so its DNS server listens on an
 // unprivileged port, which the Service maps to port 53, and its health and
@@ -31,17 +41,49 @@ impl CoreDns {
     ) -> Result<()> {
         debug!("Deploying CoreDNS and waiting to be ready");
 
-        let dir = config.root().join("coredns");
+        let dir = config.root().join(DIR);
         create_dir_all(&dir).context("Unable to create CoreDNS directory")?;
 
         let yml = Self::render(network.dns()?, config.is_rootless());
-        let file = dir.join("coredns.yml");
+        let file = dir.join(MANIFEST);
         write_if_changed(&file, &yml)?;
 
         kubectl.apply(&file).context("Unable to deploy CoreDNS")?;
         kubectl.wait_ready("coredns", shutdown)?;
         debug!("CoreDNS deployed");
         Ok(())
+    }
+
+    /// Whether a former run deployed CoreDNS, which `remove` removes.
+    pub fn deployed(config: &Config) -> bool {
+        Self::manifest(config).exists()
+    }
+
+    /// Remove CoreDNS from the cluster if a former run deployed it, since
+    /// the addons can be changed on every start and its objects would stay
+    /// in etcd otherwise. Stops early if `shutdown` is set. Only a canceled
+    /// attempt gets repeated on the next start, since the objects are
+    /// deleted by name and the user may have created their own ones by
+    /// then.
+    pub fn remove(config: &Config, kubectl: &Kubectl, shutdown: &AtomicBool) -> Result<()> {
+        let file = Self::manifest(config);
+        if !file.exists() {
+            return Ok(());
+        }
+        debug!("Removing CoreDNS");
+        let result = kubectl.delete(&file, shutdown);
+        if result.is_err() && shutdown.load(Ordering::Relaxed) {
+            return result;
+        }
+        fs::remove_file(&file).with_context(|| format!("Unable to remove '{}'", file.display()))?;
+        result.context("Unable to remove CoreDNS")?;
+        debug!("CoreDNS removed");
+        Ok(())
+    }
+
+    /// The manifest which `apply` writes.
+    fn manifest(config: &Config) -> PathBuf {
+        config.root().join(DIR).join(MANIFEST)
     }
 
     fn render(dns: Ipv4Addr, skip_resources: bool) -> String {
@@ -305,5 +347,34 @@ mod tests {
 
         let docs = documents(true);
         assert!(container(&docs).get("resources").is_none());
+    }
+
+    #[test]
+    fn remove_without_former_deployment() -> Result<()> {
+        let c = crate::config::tests::test_config()?;
+        let kubectl = Kubectl::new(&c.root().join("missing.kubeconfig"));
+        assert!(!CoreDns::deployed(&c));
+        CoreDns::remove(&c, &kubectl, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn remove_failure() -> Result<()> {
+        let c = crate::config::tests::test_config()?;
+        let file = c.root().join(DIR).join(MANIFEST);
+        create_dir_all(c.root().join(DIR))?;
+        fs::write(&file, CoreDns::render(DNS, false))?;
+        // The cluster does not exist (or kubectl is missing), so it fails
+        let kubectl = Kubectl::new(&c.root().join("missing.kubeconfig"));
+        assert!(CoreDns::deployed(&c));
+        let err = CoreDns::remove(&c, &kubectl, &AtomicBool::new(false)).unwrap_err();
+        assert!(format!("{err:#}").contains("kubectl"), "{err:#}");
+        // Not repeated on the next start
+        assert!(!CoreDns::deployed(&c));
+
+        // A canceled attempt is repeated
+        fs::write(&file, CoreDns::render(DNS, false))?;
+        assert!(CoreDns::remove(&c, &kubectl, &AtomicBool::new(true)).is_err());
+        assert!(CoreDns::deployed(&c));
+        Ok(())
     }
 }

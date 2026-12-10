@@ -102,6 +102,23 @@ impl Kubectl {
         Ok(())
     }
 
+    /// Run kubectl delete for the objects of a manifest, ignoring those
+    /// which do not exist, without waiting for them to be gone, or until
+    /// `shutdown` is set.
+    pub fn delete(&self, file: &Path, shutdown: &AtomicBool) -> Result<()> {
+        let file_arg = file.display().to_string();
+        let args = &[
+            "delete",
+            "--ignore-not-found",
+            "--wait=false",
+            "--request-timeout=30s",
+            "-f",
+            &file_arg,
+        ];
+        self.execute_cancelable(args, || shutdown.load(Ordering::Relaxed))?;
+        Ok(())
+    }
+
     /// Wait for all pods matching a label to be ready, or until `shutdown`
     /// is set.
     pub fn wait_ready(&self, name: &str, shutdown: &AtomicBool) -> Result<()> {

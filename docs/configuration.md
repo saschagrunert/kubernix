@@ -250,7 +250,8 @@ The components listen on fixed ports, which KuberNix checks before it changes
 the system: `2379` and `2380` (etcd), `6443` (API server), `10257` (controller
 manager), `10259` (scheduler), `10249` and `10256` (kube-proxy) and `11250` and
 `12250` for the first kubelet, counting up for every further node. So only one
-cluster runs in root mode at a time. If a port is in use by the cluster of
+cluster runs in root mode at a time. Except for the API server and the kubelet
+API, they listen only on `127.0.0.1`. If a port is in use by the cluster of
 another run directory, `kubernix status --root <dir>` shows and
 `kubernix stop --root <dir>` stops it.
 
@@ -297,7 +298,7 @@ Now we can run KuberNix with the `--overlay, -o` command line argument:
 
 ```console
 $ kubernix --overlay overlay.nix
-[INFO ] Using custom overlay 'overlay.nix'
+[INFO ] Using custom overlay '/home/user/overlay.nix'
 these 2 derivations will be built:
   /nix/store/…-cri-o-….drv
   /nix/store/…-cri-o-wrapper-….drv

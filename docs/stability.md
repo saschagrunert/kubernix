@@ -85,10 +85,11 @@ with the following fields:
 Consumers should ignore unknown fields. The error which terminates KuberNix is
 written as one `error` object, also with `--log-level=off`, whose message
 contains its causes separated by a colon and a space. Errors which occur before
-the logger is set up, for example in an unusable `kubernix.toml`, are written as
-plain text lines (`[ERROR] …`). Command line arguments and environment variables
-which cannot be parsed (exit code `2`) are reported in the format of the
-argument parser instead.
+the `kubernix.toml` got loaded, for example because it is unusable, use the log
+format of the command line and the environment, since the stored one does not
+apply yet. Command line arguments and environment variables which cannot be
+parsed (exit code `2`) are reported in the format of the argument parser
+instead.
 
 ## Run Directory
 

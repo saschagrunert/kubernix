@@ -52,7 +52,13 @@ impl Scheduler {
             &dir,
             "Scheduler",
             "kube-scheduler",
-            &[&format!("--config={}", cfg.display()), "--v=2"],
+            &[
+                &format!("--config={}", cfg.display()),
+                // The health endpoints allow anonymous access, so they must
+                // not be reachable from other hosts
+                "--bind-address=127.0.0.1",
+                "--v=2",
+            ],
         )?;
 
         process.wait_ready("Serving securely")?;

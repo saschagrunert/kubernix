@@ -4,5 +4,6 @@ apiVersion: kubeproxy.config.k8s.io/v1alpha1
 clientConnection:
   kubeconfig: "{kubeconfig}"
 mode: "iptables"
+healthzBindAddress: "127.0.0.1:10256"
 clusterCIDR: "{cluster_cidr}"
 {rootless}

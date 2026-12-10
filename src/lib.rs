@@ -708,7 +708,16 @@ impl Kubernix {
             },
         });
         let status = Status {
-            root: config.root().to_path_buf(),
+            // The root is only canonical yet if its configuration file
+            // exists, it may not exist at all
+            root: fs::canonicalize(config.root())
+                .or_else(|_| std::path::absolute(config.root()))
+                .with_context(|| {
+                    format!(
+                        "Unable to resolve the run directory '{}'",
+                        config.root().display()
+                    )
+                })?,
             state: state.name(),
             pid: state.pid(),
             cluster,
@@ -791,6 +800,7 @@ impl Kubernix {
             }
         } else {
             if bootstrap {
+                config.check_special_cidr()?;
                 config.validate()?;
                 config.canonicalize_root()?;
             }
@@ -1227,6 +1237,17 @@ impl Kubernix {
         // while the addons get deployed
         if addon_config.addons().contains(&config::Addon::Coredns) {
             info!("Deploying CoreDNS in the background");
+        } else if CoreDns::deployed(&addon_config) {
+            // Not in the background, so that it does not race with objects
+            // which the user creates in the shell
+            info!("Removing the disabled CoreDNS addon");
+            if let Err(e) = CoreDns::remove(&addon_config, &self.kubectl, &addon_shutdown)
+                && !addon_shutdown.load(Ordering::Relaxed)
+            {
+                warn!(
+                    "Unable to remove the CoreDNS addon, its objects may stay in the cluster: {e:#}"
+                );
+            }
         }
         self.addon_thread = Some(thread::spawn(move || {
             let kubectl = Kubectl::new(&addon_kubeconfig);
