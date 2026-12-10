@@ -28,6 +28,25 @@ pub(crate) const SLIRP4NETNS_CIDR: Ipv4Network =
         None => panic!("invalid slirp4netns network"),
     };
 
+/// The network of `address` with the `prefix` length.
+const fn network(address: [u8; 4], prefix: u8) -> Ipv4Network {
+    let [a, b, c, d] = address;
+    match Ipv4Network::new_checked(Ipv4Addr::new(a, b, c, d), prefix) {
+        Some(n) => n,
+        None => panic!("invalid network"),
+    }
+}
+
+/// The address ranges for special purposes, which the bridges and pods of
+/// the cluster cannot use.
+const SPECIAL_CIDRS: [(Ipv4Network, &str); 5] = [
+    (network([0, 0, 0, 0], 8), "current network"),
+    (network([127, 0, 0, 0], 8), "loopback"),
+    (network([169, 254, 0, 0], 16), "link-local"),
+    (network([224, 0, 0, 0], 4), "multicast"),
+    (network([240, 0, 0, 0], 4), "reserved and broadcast"),
+];
+
 /// Output format for log messages.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
@@ -1097,6 +1116,23 @@ impl Config {
         format!("sudo -E env \"PATH=$PATH\" {}", args.join(" "))
     }
 
+    /// Ensure that the CIDR of a new run directory does not overlap with
+    /// addresses for special purposes. Not checked for existing ones, which
+    /// cannot change their CIDR.
+    pub(crate) fn check_special_cidr(&self) -> Result<()> {
+        if let Some((special, name)) = SPECIAL_CIDRS
+            .iter()
+            .find(|(special, _)| self.cidr().overlaps(*special))
+        {
+            bail!(
+                "The CIDR '{}' overlaps with the {name} addresses '{special}', \
+                 use a private network like the default '10.10.0.0/16'",
+                self.cidr(),
+            )
+        }
+        Ok(())
+    }
+
     /// Validate the settings before bootstrapping a cluster with them.
     pub(crate) fn validate(&self) -> Result<()> {
         if self.is_rootless() && self.cidr().overlaps(SLIRP4NETNS_CIDR) {
@@ -1654,6 +1690,42 @@ root = "root"
         c.cidr = "10.0.0.0/16".parse()?;
         let err = c.validate().unwrap_err().to_string();
         assert!(err.contains("overlaps with the slirp4netns network '10.0.2.0/24'"));
+        Ok(())
+    }
+
+    #[test]
+    fn check_special_cidr_failure() -> Result<()> {
+        for (cidr, name) in [
+            ("0.0.0.0/16", "current network"),
+            ("127.0.0.0/16", "loopback"),
+            ("169.254.0.0/16", "link-local"),
+            ("169.0.0.0/8", "link-local"),
+            ("224.0.0.0/16", "multicast"),
+            ("255.255.0.0/16", "reserved and broadcast"),
+        ] {
+            let mut c = test_config()?;
+            c.cidr = cidr.parse()?;
+            let err = c.check_special_cidr().unwrap_err().to_string();
+            assert!(
+                err.contains(&format!("overlaps with the {name} addresses")),
+                "{err}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn check_special_cidr_success() -> Result<()> {
+        for cidr in [
+            "10.10.0.0/16",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "1.1.0.0/16",
+        ] {
+            let mut c = test_config()?;
+            c.cidr = cidr.parse()?;
+            c.check_special_cidr()?;
+        }
         Ok(())
     }
 

@@ -82,11 +82,11 @@ clean: kill ## Remove runtime data and build artifacts (after running as root us
 
 .PHONY: build
 build: ## Build in debug mode.
-	cargo build
+	cargo build --locked
 
 .PHONY: build-release
 build-release: ## Build in release mode.
-	cargo build --release
+	cargo build --locked --release
 
 STATIC_TARGET ?= $(HOST_ARCH)-unknown-linux-gnu
 # Set to "cargo auditable" to embed the dependency tree into the binary.
@@ -94,14 +94,14 @@ STATIC_CARGO ?= cargo
 
 .PHONY: build-static
 build-static: ## Build the static release binary for the host architecture.
-	RUSTFLAGS="-C target-feature=+crt-static" $(STATIC_CARGO) build --release --target $(STATIC_TARGET)
+	RUSTFLAGS="-C target-feature=+crt-static" $(STATIC_CARGO) build --locked --release --target $(STATIC_TARGET)
 	ldd target/$(STATIC_TARGET)/release/kubernix 2>&1 | grep -qE '(statically linked)|(not a dynamic executable)'
 
 CROSS_TARGET ?= x86_64-unknown-linux-gnu
 
 .PHONY: build-cross
 build-cross: ## Cross-compile a static, stripped release binary via cross (set CROSS_TARGET).
-	RUSTFLAGS="-C target-feature=+crt-static" cross build --release --target $(CROSS_TARGET)
+	RUSTFLAGS="-C target-feature=+crt-static" cross build --locked --release --target $(CROSS_TARGET)
 
 .PHONY: release-snapshot
 release-snapshot: ## Build snapshot binaries for all supported targets.
@@ -110,13 +110,13 @@ release-snapshot: ## Build snapshot binaries for all supported targets.
 
 .PHONY: docs
 docs: ## Build the documentation.
-	cargo doc --no-deps
+	cargo doc --locked --no-deps
 
 ##@ Lint targets:
 
 .PHONY: lint-clippy
 lint-clippy: ## Run clippy linter.
-	cargo clippy --all --all-targets -- -D warnings
+	cargo clippy --locked --all --all-targets -- -D warnings
 
 .PHONY: lint-rustfmt
 lint-rustfmt: ## Check code formatting.
@@ -195,11 +195,11 @@ kill: build-release ## Stop the cluster and unmount leftover volumes via kuberni
 
 .PHONY: test-unit
 test-unit: ## Run unit tests.
-	cargo test --lib
+	cargo test --locked --lib
 
 .PHONY: test-coverage
 test-coverage: ## Generate local LCOV coverage report (requires cargo-llvm-cov).
-	cargo llvm-cov --lib --lcov --output-path lcov.info
+	cargo llvm-cov --locked --lib --lcov --output-path lcov.info
 
 .PHONY: test
 test: test-unit ## Run the unit tests (integration tests run in CI).

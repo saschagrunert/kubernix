@@ -139,6 +139,7 @@ mod tests {
         assert!(yml.contains("kubeconfig: \"/tmp/proxy.kubeconfig\""));
         assert!(yml.contains("clusterCIDR: \"10.10.0.0/17\""));
         assert!(yml.contains("mode: \"iptables\""));
+        assert!(yml.contains("healthzBindAddress: \"127.0.0.1:10256\""));
         assert!(!yml.contains("conntrack:"));
         assert!(!yml.contains("masqueradeAll:"));
     }

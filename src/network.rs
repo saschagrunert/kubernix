@@ -419,9 +419,9 @@ impl Network {
             (self.etcd_peer, "etcd".into()),
             ((any, API_SERVER_PORT).into(), "the API server".into()),
             ((localhost, 10257).into(), "the controller manager".into()),
-            ((any, 10259).into(), "the scheduler".into()),
+            ((localhost, 10259).into(), "the scheduler".into()),
             ((localhost, 10249).into(), "kube-proxy".into()),
-            ((any, 10256).into(), "kube-proxy".into()),
+            ((localhost, 10256).into(), "kube-proxy".into()),
         ];
         for node in 0..nodes {
             let offset = u16::from(node);

@@ -148,7 +148,7 @@ code of the command:
 ```console
 $ kubernix shell -- kubectl get nodes
 NAME      STATUS   ROLES    AGE   VERSION
-my-host   Ready    <none>   2m    v1.37.1
+my-host   Ready    <none>   2m    v1.37.2
 ```
 
 ## Status
@@ -311,4 +311,5 @@ The subcommands ignore these options and always use the existing cluster. Other
 options like `--log-level`, `--shell` or `--packages` override the stored values
 if they are set on the command line or via the environment, and an empty value
 like `--overlay=` or `KUBERNIX_PACKAGES=` overrides a stored overlay, Dockerfile
-or package list with none.
+or package list with none. An addon which is not part of `--addons` any more,
+for example with `--addons none`, gets removed from the cluster on start.
