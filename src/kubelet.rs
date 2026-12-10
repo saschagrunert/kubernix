@@ -24,6 +24,12 @@ use std::{
 
 const KUBELET: &str = "kubelet";
 
+/// The longest socket path the kubelet binds below its root directory: the
+/// pod resources socket, which it binds with a temporary name of up to ten
+/// digits before renaming it to kubelet.sock. Clients of the pod resources
+/// API would need the renamed path to fit as well, but kubernix runs none.
+const LONGEST_SOCKET_SUFFIX: &str = "/pod-resources/1234567890";
+
 /// Component wrapper for registry-based startup (per-node).
 pub struct KubeletComponent {
     node: u8,
@@ -70,8 +76,7 @@ impl Kubelet {
             .join(KUBELET)
             .join(Node::name(config, network, node))
             .join("run");
-        // pod-resources/<pid> is the longest socket path kubelet creates
-        if root_dir.as_os_str().len() + "pod-resources/1234567890".len() > MAX_SOCKET_PATH_LEN {
+        if root_dir.as_os_str().len() + LONGEST_SOCKET_SUFFIX.len() > MAX_SOCKET_PATH_LEN {
             bail!(
                 "Kubelet run path '{}' is too long for unix sockets, use a shorter --root",
                 root_dir.display()
@@ -284,6 +289,26 @@ mod tests {
         cri::cri_socket(&config, &network, 0)?;
         let err = Kubelet::validate_paths(&config, &network, 0).unwrap_err();
         assert!(err.to_string().contains("Kubelet run path"));
+        Ok(())
+    }
+
+    #[test]
+    fn validate_paths_boundary() -> Result<()> {
+        // The run path of node 0 is <root>/kubelet/<node>/run
+        let node = Network::new(&*crate::config::tests::test_config()?)?
+            .hostname()
+            .to_string();
+        let fixed = "/kubelet/".len() + node.len() + "/run".len();
+        let validate = |len: usize| -> Result<Result<()>> {
+            let root = format!("/{}", "a".repeat(len - 1));
+            let config = crate::config::tests::parse(&["--root", &root])?;
+            let network = Network::new(&config)?;
+            Ok(Kubelet::validate_paths(&config, &network, 0))
+        };
+        let max = MAX_SOCKET_PATH_LEN - LONGEST_SOCKET_SUFFIX.len() - fixed;
+        validate(max)??;
+        let err = validate(max + 1)?.unwrap_err();
+        assert!(err.to_string().contains("Kubelet run path"), "{err}");
         Ok(())
     }
 

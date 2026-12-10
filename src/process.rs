@@ -665,9 +665,14 @@ impl Process {
         write_file(&run_file, serde_json::to_string_pretty(&run)?.as_bytes())
             .context("Unable to write process run file")?;
 
-        // Prepare the log dir and file
-        let mut log_file = dir.join(command);
-        log_file.set_extension("log");
+        // Prepare the log dir and file. The command may be a path, for
+        // example of the container runtime, so only its file name counts.
+        let name = Path::new(command)
+            .file_name()
+            .with_context(|| format!("Invalid command '{command}'"))?;
+        let mut log_file = dir.join(name).into_os_string();
+        log_file.push(".log");
+        let log_file = PathBuf::from(log_file);
         let out_file = create_file(&log_file).context("Unable to create process log file")?;
         let err_file = out_file
             .try_clone()
@@ -759,18 +764,23 @@ impl Process {
         let now = Instant::now();
         let file = File::open(&self.log_file)?;
         let mut reader = BufReader::new(file);
-        let mut line = String::new();
+        // Bytes, since a read can end within a multibyte character, and
+        // the log may contain invalid UTF-8.
+        let mut line = Vec::new();
 
         while now.elapsed().as_secs() < self.readiness_timeout {
             // A line without a trailing newline is incomplete, keep it and
             // append the rest of it on the next read.
-            let read = reader.read_line(&mut line)?;
-            if read > 0 && line.contains(pattern) {
-                info!("{} is ready", self.name);
-                debug!("Found pattern '{}' in line '{}'", pattern, line.trim());
-                return Ok(());
+            let read = reader.read_until(b'\n', &mut line)?;
+            if read > 0 {
+                let text = String::from_utf8_lossy(&line);
+                if text.contains(pattern) {
+                    info!("{} is ready", self.name);
+                    debug!("Found pattern '{}' in line '{}'", pattern, text.trim());
+                    return Ok(());
+                }
             }
-            if line.ends_with('\n') {
+            if line.ends_with(b"\n") {
                 line.clear();
                 continue;
             }
@@ -856,7 +866,8 @@ impl Process {
 
     /// Dump the last lines of a process log file for debugging
     fn dump_log_tail(log_file: &Path, name: &str) {
-        if let Ok(content) = fs::read_to_string(log_file) {
+        if let Ok(content) = fs::read(log_file) {
+            let content = String::from_utf8_lossy(&content);
             let lines: Vec<&str> = content.lines().collect();
             let start = lines.len().saturating_sub(20);
             error!("Last log lines of {}:", name);
@@ -1007,6 +1018,22 @@ mod tests {
     }
 
     #[test]
+    fn start_with_command_path() -> Result<()> {
+        let d = tempdir()?;
+        let echo = System::find_executable("echo")?;
+        let mut p = Process::start(d.path(), "test", &echo.display().to_string(), &["path"])?;
+
+        // The log file is named after the file name of the command
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !p.died() {
+            assert!(Instant::now() < deadline, "process did not exit");
+            sleep(Duration::from_millis(10));
+        }
+        assert_eq!(fs::read_to_string(d.path().join("echo.log"))?, "path\n");
+        Ok(())
+    }
+
+    #[test]
     fn start_without_terminal_input() -> Result<()> {
         let d = tempdir()?;
         let mut p = Process::start(d.path(), "", "sh", &["-c", "cat; echo done"])?;
@@ -1071,6 +1098,25 @@ mod tests {
         )?;
         p.readiness_timeout = 3;
         p.wait_ready("ready")?;
+        p.stop()?;
+        Ok(())
+    }
+
+    #[test]
+    fn wait_ready_invalid_utf8() -> Result<()> {
+        let d = tempdir()?;
+        // An invalid line, and a multibyte character split across writes
+        let mut p = Process::start(
+            d.path(),
+            "",
+            "sh",
+            &[
+                "-c",
+                "printf '\\377\\n'; printf 'caf\\303'; sleep 0.5; printf '\\251 ready\\n'; sleep 5",
+            ],
+        )?;
+        p.readiness_timeout = 3;
+        p.wait_ready("café ready")?;
         p.stop()?;
         Ok(())
     }

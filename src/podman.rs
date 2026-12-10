@@ -117,13 +117,16 @@ impl Podman {
     /// Podman args for the log level, the crun executable and whether
     /// kubernix runs inside a container.
     fn args(log_level: LevelFilter, crun: &Path, in_container: bool) -> Vec<String> {
-        let log_level = if log_level >= LevelFilter::Debug {
-            "debug".into()
-        } else {
-            log_level.to_string()
+        // Podman has no level to turn off logging, panic is the closest
+        let log_level = match log_level {
+            LevelFilter::Off => "panic",
+            LevelFilter::Error => "error",
+            LevelFilter::Warn => "warn",
+            LevelFilter::Info => "info",
+            LevelFilter::Debug | LevelFilter::Trace => "debug",
         };
         let mut args = vec![
-            format!("--log-level={}", log_level),
+            format!("--log-level={log_level}"),
             format!("--runtime={}", crun.display()),
             "--cgroup-manager=cgroupfs".into(),
             "--events-backend=none".into(),
@@ -204,12 +207,23 @@ mod tests {
         assert_eq!(
             Podman::args(LevelFilter::Info, &crun, false),
             [
-                "--log-level=INFO",
+                "--log-level=info",
                 "--runtime=/nix/bin/crun",
                 "--cgroup-manager=cgroupfs",
                 "--events-backend=none",
             ]
         );
+        for (level, expected) in [
+            (LevelFilter::Off, "panic"),
+            (LevelFilter::Error, "error"),
+            (LevelFilter::Warn, "warn"),
+            (LevelFilter::Debug, "debug"),
+        ] {
+            assert_eq!(
+                Podman::args(level, &crun, false)[0],
+                format!("--log-level={expected}")
+            );
+        }
         let args = Podman::args(LevelFilter::Trace, &crun, true);
         assert_eq!(args[0], "--log-level=debug");
         assert_eq!(

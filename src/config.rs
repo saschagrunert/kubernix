@@ -795,6 +795,24 @@ impl Config {
         Ok(())
     }
 
+    /// Ensure that the run root contains no characters which break the
+    /// generated configuration files (quoted YAML and TOML strings), the
+    /// volume arguments of the node containers or the URL of the CRI
+    /// socket. Only checked for new clusters, to keep existing ones
+    /// accessible.
+    pub(crate) fn check_root_chars(root: &Path) -> Result<()> {
+        let root = root.to_str().with_context(|| {
+            format!("The run directory '{}' is not valid UTF-8", root.display())
+        })?;
+        if let Some(c) = root
+            .chars()
+            .find(|c| matches!(c, '"' | '\\' | ':' | '#' | '?' | '%') || c.is_control())
+        {
+            bail!("The run directory {root:?} must not contain the character {c:?}")
+        }
+        Ok(())
+    }
+
     /// The explanation for a directory owned by `uid`, which is not one of
     /// the trusted `owners`. Without `SUDO_UID`, only root is trusted, for
     /// example as root via `su`, `doas`, SSH or inside a container with a
@@ -1268,6 +1286,19 @@ pub mod tests {
     #[test]
     fn canonicalize_root_success() -> Result<()> {
         test_config()?.canonicalize_root()
+    }
+
+    #[test]
+    fn check_root_chars_success() -> Result<()> {
+        Config::check_root_chars(Path::new("/var/lib/kubernix-run_1.2"))
+    }
+
+    #[test]
+    fn check_root_chars_failure() {
+        for root in ["/a\"b", "/a\\b", "/a:b", "/a#b", "/a?b", "/a%b", "/a\nb"] {
+            let err = Config::check_root_chars(Path::new(root)).unwrap_err();
+            assert!(err.to_string().contains("must not contain"), "{err}");
+        }
     }
 
     #[test]
