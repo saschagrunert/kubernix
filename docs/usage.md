@@ -148,7 +148,7 @@ code of the command:
 ```console
 $ kubernix shell -- kubectl get nodes
 NAME      STATUS   ROLES    AGE   VERSION
-my-host   Ready    <none>   2m    v1.37.2
+my-host   Ready    <none>   2m    v1.37.3
 ```
 
 ## Status
