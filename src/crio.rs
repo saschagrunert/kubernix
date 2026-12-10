@@ -33,7 +33,7 @@ impl CrioComponent {
     pub fn new(node: u8) -> Self {
         Self {
             node,
-            name: format!("CRI-O (node {})", node),
+            name: format!("CRI-O (node {node})"),
         }
     }
 }
@@ -141,7 +141,7 @@ impl Crio {
 
         let mut process = if config.multi_node() && !config.is_rootless() {
             // Run inside a container
-            let identifier = format!("CRI-O {}", node_name);
+            let identifier = format!("CRI-O {node_name}");
             Container::start(config, &dir, &identifier, CRIO, &node_name, &args, &env)?
         } else {
             Process::start_with_env(&dir, "CRI-O", CRIO, &args, &env)?
@@ -271,10 +271,7 @@ impl Crio {
         if !config.is_rootless() {
             sysctls.push("net.ipv4.ping_group_range=0 2147483647");
         }
-        let items: String = sysctls
-            .iter()
-            .map(|s| format!("\n    \"{}\",", s))
-            .collect();
+        let items: String = sysctls.iter().map(|s| format!("\n    \"{s}\",")).collect();
         items + "\n"
     }
 
@@ -347,7 +344,7 @@ mod tests {
 
     /// Parse the arguments with the run root `ROOT`.
     fn parse(args: &[&str]) -> Result<Config> {
-        let root = format!("--root={}", ROOT);
+        let root = format!("--root={ROOT}");
         let args: Vec<&str> = [root.as_str()]
             .into_iter()
             .chain(args.iter().copied())
@@ -454,7 +451,7 @@ mod tests {
             for name in ["crun", "runc"] {
                 assert_eq!(
                     v["crio"]["runtime"]["runtimes"][name]["runtime_path"].as_str(),
-                    Some(format!("/kubernix/crio/node/{}-rootless", name).as_str())
+                    Some(format!("/kubernix/crio/node/{name}-rootless").as_str())
                 );
             }
         }
@@ -475,7 +472,7 @@ mod tests {
             "uid_mappings",
             "gid_mappings",
         ] {
-            assert!(runtime.get(key).is_none(), "{} is set", key);
+            assert!(runtime.get(key).is_none(), "{key} is set");
         }
         let image = &v["crio"]["image"];
         assert!(image.get("registries").is_none());
@@ -492,7 +489,7 @@ mod tests {
             let c = config(&["kubernix"], rootless);
             let run_dir = Crio::run_dir(&c, 0).display().to_string();
             assert!(run_dir.starts_with("/run/kubernix/"));
-            let version_file = format!("{}/version", run_dir);
+            let version_file = format!("{run_dir}/version");
             let v = render(&c)?;
             let crio = &v["crio"];
             let runtime = &crio["runtime"];
@@ -601,7 +598,7 @@ mod tests {
                 ("nri_plugin_dir", "/kubernix/crio/node/nri/plugins"),
                 ("nri_plugin_config_dir", "/kubernix/crio/node/nri/conf.d"),
             ] {
-                assert_eq!(nri[key].as_str(), Some(expected), "{}", key);
+                assert_eq!(nri[key].as_str(), Some(expected), "{key}");
             }
         }
         Ok(())
@@ -618,16 +615,16 @@ mod tests {
                         .split('.')
                         .try_fold(&v, |v, k| v.get(k))
                         .and_then(|t| t.get(key))
-                        .with_context(|| format!("{}.{} is not set", table, key))?;
+                        .with_context(|| format!("{table}.{key} is not set"))?;
                     let values: Vec<_> = match value {
                         toml::Value::Array(a) => a.iter().collect(),
                         value => vec![value],
                     };
-                    assert!(!values.is_empty(), "{}.{} is empty", table, key);
+                    assert!(!values.is_empty(), "{table}.{key} is empty");
                     for value in values {
                         let value = value
                             .as_str()
-                            .with_context(|| format!("{}.{} is no string", table, key))?;
+                            .with_context(|| format!("{table}.{key} is no string"))?;
                         // Skips the restore of the irqbalance config
                         if *key == "irqbalance_config_restore_file" {
                             assert_eq!(value, "disable");
@@ -635,10 +632,7 @@ mod tests {
                         }
                         assert!(
                             node_path(&c, value),
-                            "{}.{} = {} belongs to the host",
-                            table,
-                            key,
-                            value,
+                            "{table}.{key} = {value} belongs to the host",
                         );
                     }
                 }
@@ -663,12 +657,7 @@ mod tests {
                     if key == "pause_command" {
                         continue;
                     }
-                    assert!(
-                        node_path(&c, path),
-                        "{} = {} belongs to the host",
-                        key,
-                        path,
-                    );
+                    assert!(node_path(&c, path), "{key} = {path} belongs to the host");
                 }
             }
         }
@@ -687,7 +676,7 @@ mod tests {
             .collect();
         assert_eq!(caps.len(), 14);
         for cap in ["MKNOD", "NET_RAW", "SETFCAP", "SYS_CHROOT", "AUDIT_WRITE"] {
-            assert!(caps.contains(&cap), "{} missing", cap);
+            assert!(caps.contains(&cap), "{cap} missing");
         }
         assert_eq!(
             runtime["default_sysctls"],

@@ -8,7 +8,6 @@ license = "Apache-2.0"
 categories = ["command-line-utilities", "development-tools"]
 description = "Kubernetes development cluster bootstrapping with Nix packages"
 documentation = "https://docs.rs/kubernix"
-homepage = "https://github.com/saschagrunert/kubernix"
 keywords = ["kubernetes", "nix", "cluster", "cri-o", "containerd"]
 readme = "README.md"
 repository = "https://github.com/saschagrunert/kubernix"
@@ -22,22 +21,22 @@ include = [
 ]
 
 [dependencies]
-anyhow = "1.0.102"
-base64 = "0.23.0"
-clap = { version = "4.6.1", features = ["derive", "wrap_help", "env", "color"] }
-console = "0.16.3"
+anyhow = "1.0.105"
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive", "wrap_help", "env", "color"] }
+console = "0.16.6"
 getrandom = "0.4.3"
-indicatif = "0.18.4"
+indicatif = "0.18.6"
 ipnetwork = { version = "0.21.1", features = ["serde"] }
-log = { version = "0.4.32", features = ["serde", "std"] }
+log = { version = "0.4.35", features = ["serde", "std"] }
 nix = { version = "0.32.0", features = ["fs", "hostname", "signal", "mount", "process", "sched", "user"] }
 rayon = "1.12.0"
 rcgen = { version = "0.14.10", features = ["x509-parser"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
-signal-hook = "0.4.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+signal-hook = "0.4.6"
 time = "0.3.55"
-toml = "1.1.2"
+toml = "1.2.3"
 x509-parser = { version = "0.18.1", features = ["verify"] }
 
 [dev-dependencies]

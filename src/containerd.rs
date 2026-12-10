@@ -32,7 +32,7 @@ impl ContainerdComponent {
     pub fn new(node: u8) -> Self {
         Self {
             node,
-            name: format!("Containerd (node {})", node),
+            name: format!("Containerd (node {node})"),
         }
     }
 }
@@ -119,7 +119,7 @@ impl Containerd {
 
         let mut process = if config.multi_node() && !config.is_rootless() {
             // Run inside a container
-            let identifier = format!("Containerd {}", node_name);
+            let identifier = format!("Containerd {node_name}");
             Container::start(config, &dir, &identifier, CONTAINERD, &node_name, args, &[])?
         } else {
             Process::start(&dir, "Containerd", CONTAINERD, args)?
@@ -301,7 +301,7 @@ mod tests {
             assert_eq!(runtime["options"]["BinaryName"].as_str(), Some(path));
             assert_eq!(
                 runtime["options"]["Root"].as_str(),
-                Some(format!("/kubernix/containerd/node/{}", name).as_str())
+                Some(format!("/kubernix/containerd/node/{name}").as_str())
             );
         }
         Ok(())
@@ -388,7 +388,7 @@ mod tests {
                 ("plugin_path", "/kubernix/containerd/node/nri/plugins"),
                 ("plugin_config_path", "/kubernix/containerd/node/nri/conf.d"),
             ] {
-                assert_eq!(nri[key].as_str(), Some(expected), "{}", key);
+                assert_eq!(nri[key].as_str(), Some(expected), "{key}");
             }
         }
         Ok(())
@@ -403,7 +403,7 @@ mod tests {
         for name in ["crun", "runc"] {
             assert_eq!(
                 runtimes[name]["options"]["BinaryName"].as_str(),
-                Some(format!("/kubernix/containerd/node/{}-rootless", name).as_str())
+                Some(format!("/kubernix/containerd/node/{name}-rootless").as_str())
             );
         }
         Ok(())

@@ -26,11 +26,11 @@
         in
         {
           default = pkgs.mkShell {
-            buildInputs = runtimePackages;
+            packages = runtimePackages;
           };
 
           build = pkgs.mkShell {
-            buildInputs = runtimePackages ++ (
+            packages = runtimePackages ++ (
               with pkgs;
               [
                 binutils

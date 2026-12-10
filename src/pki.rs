@@ -212,8 +212,8 @@ impl Identity {
     /// Create a new identity with derived cert/key paths under `dir`.
     pub fn new(dir: &Path, name: &str, user: &str) -> Identity {
         Identity {
-            cert: dir.join(format!("{}.pem", name)),
-            key: dir.join(format!("{}-key.pem", name)),
+            cert: dir.join(format!("{name}.pem")),
+            key: dir.join(format!("{name}-key.pem")),
             name: name.into(),
             user: user.into(),
         }
@@ -230,8 +230,8 @@ pub struct ServiceAccountKey {
 impl ServiceAccountKey {
     fn new(dir: &Path) -> Self {
         Self {
-            key: dir.join(format!("{}-key.pem", SERVICE_ACCOUNT_NAME)),
-            public_key: dir.join(format!("{}.pub", SERVICE_ACCOUNT_NAME)),
+            key: dir.join(format!("{SERVICE_ACCOUNT_NAME}-key.pem")),
+            public_key: dir.join(format!("{SERVICE_ACCOUNT_NAME}.pub")),
         }
     }
 
@@ -303,9 +303,9 @@ impl Leaf<'_> {
         match self.check() {
             Ok(()) => Ok(false),
             Err(e) => {
-                debug!("Creating certificate for {} ({:#})", name, e);
+                debug!("Creating certificate for {name} ({e:#})");
                 self.generate()?;
-                debug!("Certificate created for {}", name);
+                debug!("Certificate created for {name}");
                 Ok(true)
             }
         }
@@ -344,11 +344,7 @@ impl Leaf<'_> {
         let expected = Pki::normalize_hosts(&self.hosts);
         let actual = Pki::sans(&cert)?;
         if actual != expected {
-            bail!(
-                "subject alternative names {:?} differ from {:?}",
-                actual,
-                expected
-            )
+            bail!("subject alternative names {actual:?} differ from {expected:?}")
         }
         Ok(())
     }
@@ -368,7 +364,7 @@ impl Leaf<'_> {
         params.use_authority_key_identifier_extension = true;
         let cert = params
             .signed_by(&key, &self.ca.issuer)
-            .with_context(|| format!("Unable to sign certificate for '{}'", name))?;
+            .with_context(|| format!("Unable to sign certificate for '{name}'"))?;
         Pki::write(self.identity, &cert.pem(), &key)
     }
 }
@@ -417,47 +413,7 @@ impl Pki {
             .map(|n| Node::name(config, network, n))
             .collect::<Vec<String>>();
 
-        let pki = Pki {
-            admin: Identity::new(dir, ADMIN_NAME, ADMIN_NAME),
-            apiserver: Identity::new(dir, APISERVER_NAME, APISERVER_NAME),
-            apiserver_etcd_client: Identity::new(
-                dir,
-                APISERVER_ETCD_CLIENT_NAME,
-                APISERVER_ETCD_CLIENT_USER,
-            ),
-            apiserver_kubelet_client: Identity::new(
-                dir,
-                APISERVER_KUBELET_CLIENT_NAME,
-                APISERVER_KUBELET_CLIENT_USER,
-            ),
-            ca: Identity::new(dir, CA_NAME, APISERVER_NAME),
-            controller_manager: Identity::new(
-                dir,
-                CONTROLLER_MANAGER_NAME,
-                CONTROLLER_MANAGER_USER,
-            ),
-            etcd: Identity::new(dir, ETCD_NAME, ETCD_NAME),
-            etcd_ca: Identity::new(dir, ETCD_CA_NAME, ETCD_CA_NAME),
-            etcd_peer: Identity::new(dir, ETCD_PEER_NAME, ETCD_NAME),
-            front_proxy_ca: Identity::new(dir, FRONT_PROXY_CA_NAME, FRONT_PROXY_CA_NAME),
-            front_proxy_client: Identity::new(
-                dir,
-                FRONT_PROXY_CLIENT_NAME,
-                FRONT_PROXY_CLIENT_NAME,
-            ),
-            kubelet_ca: Identity::new(dir, KUBELET_CA_NAME, KUBELET_CA_NAME),
-            kubelet_servers: nodes
-                .iter()
-                .map(|n| Self::kubelet_server_identity(dir, n))
-                .collect(),
-            kubelets: nodes
-                .iter()
-                .map(|n| Self::kubelet_identity(dir, n))
-                .collect(),
-            proxy: Identity::new(dir, PROXY_NAME, PROXY_USER),
-            scheduler: Identity::new(dir, SCHEDULER_NAME, SCHEDULER_USER),
-            service_account: ServiceAccountKey::new(dir),
-        };
+        let pki = Self::identities(dir, &nodes);
 
         // The cluster state depends on the cluster CA and the
         // ServiceAccount key, all other files can be regenerated.
@@ -545,6 +501,59 @@ impl Pki {
             });
         }
 
+        Self::ensure_leaves(&leaves)?;
+        Self::remove_obsolete(dir);
+        Ok(pki)
+    }
+
+    /// The identities of all certificates in `dir`, with a kubelet client
+    /// and serving identity for each of the `nodes`.
+    fn identities(dir: &Path, nodes: &[String]) -> Pki {
+        Pki {
+            admin: Identity::new(dir, ADMIN_NAME, ADMIN_NAME),
+            apiserver: Identity::new(dir, APISERVER_NAME, APISERVER_NAME),
+            apiserver_etcd_client: Identity::new(
+                dir,
+                APISERVER_ETCD_CLIENT_NAME,
+                APISERVER_ETCD_CLIENT_USER,
+            ),
+            apiserver_kubelet_client: Identity::new(
+                dir,
+                APISERVER_KUBELET_CLIENT_NAME,
+                APISERVER_KUBELET_CLIENT_USER,
+            ),
+            ca: Identity::new(dir, CA_NAME, APISERVER_NAME),
+            controller_manager: Identity::new(
+                dir,
+                CONTROLLER_MANAGER_NAME,
+                CONTROLLER_MANAGER_USER,
+            ),
+            etcd: Identity::new(dir, ETCD_NAME, ETCD_NAME),
+            etcd_ca: Identity::new(dir, ETCD_CA_NAME, ETCD_CA_NAME),
+            etcd_peer: Identity::new(dir, ETCD_PEER_NAME, ETCD_NAME),
+            front_proxy_ca: Identity::new(dir, FRONT_PROXY_CA_NAME, FRONT_PROXY_CA_NAME),
+            front_proxy_client: Identity::new(
+                dir,
+                FRONT_PROXY_CLIENT_NAME,
+                FRONT_PROXY_CLIENT_NAME,
+            ),
+            kubelet_ca: Identity::new(dir, KUBELET_CA_NAME, KUBELET_CA_NAME),
+            kubelet_servers: nodes
+                .iter()
+                .map(|n| Self::kubelet_server_identity(dir, n))
+                .collect(),
+            kubelets: nodes
+                .iter()
+                .map(|n| Self::kubelet_identity(dir, n))
+                .collect(),
+            proxy: Identity::new(dir, PROXY_NAME, PROXY_USER),
+            scheduler: Identity::new(dir, SCHEDULER_NAME, SCHEDULER_USER),
+            service_account: ServiceAccountKey::new(dir),
+        }
+    }
+
+    /// Generate the leaf certificates unless the existing ones are valid.
+    fn ensure_leaves(leaves: &[Leaf]) -> Result<()> {
         // The leaf certificates only depend on the CAs, not on each other
         let generated = leaves
             .par_iter()
@@ -554,12 +563,11 @@ impl Pki {
             .filter(|g| *g)
             .count();
         if generated > 0 {
-            info!("Generated {} certificates", generated);
+            info!("Generated {generated} certificates");
         } else {
             info!("Reusing existing certificates");
         }
-        Self::remove_obsolete(dir);
-        Ok(pki)
+        Ok(())
     }
 
     /// Remove the files of older versions from the PKI directory, which
@@ -596,7 +604,7 @@ impl Pki {
     /// because the node name is the hostname in single node mode, which may
     /// collide with the name of another component.
     fn kubelet_identity(dir: &Path, node: &str) -> Identity {
-        Identity::new(dir, &format!("kubelet-{}", node), &Self::node_user(node))
+        Identity::new(dir, &format!("kubelet-{node}"), &Self::node_user(node))
     }
 
     /// The kubelet serving identity of the node, whose subject is the same
@@ -604,7 +612,7 @@ impl Pki {
     fn kubelet_server_identity(dir: &Path, node: &str) -> Identity {
         Identity::new(
             dir,
-            &format!("kubelet-{}-serving", node),
+            &format!("kubelet-{node}-serving"),
             &Self::node_user(node),
         )
     }
@@ -627,16 +635,16 @@ impl Pki {
                 data.display(),
             )
         }
-        debug!("Creating CA certificates for {} ({:#})", name, error);
+        debug!("Creating CA certificates for {name} ({error:#})");
         let key = Self::key_pair(name)?;
         let mut params = Self::params(identity.user(), identity.user(), &[], CA_VALIDITY)?;
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         let cert = params
             .self_signed(&key)
-            .with_context(|| format!("Unable to self sign CA '{}'", name))?;
+            .with_context(|| format!("Unable to self sign CA '{name}'"))?;
         Self::write(identity, &cert.pem(), &key)?;
-        debug!("CA certificates created for {}", name);
+        debug!("CA certificates created for {name}");
         Ok(Ca {
             der: cert.der().to_vec(),
             issuer: Issuer::new(params, key),
@@ -680,7 +688,7 @@ impl Pki {
                         data.display(),
                     )
                 }
-                debug!("Creating ServiceAccount key ({:#})", e);
+                debug!("Creating ServiceAccount key ({e:#})");
                 let key = Self::key_pair(SERVICE_ACCOUNT_NAME)?;
                 write_private(sa.key(), key.serialize_pem().as_bytes())?;
                 key
@@ -732,7 +740,7 @@ impl Pki {
         if values(subject.iter_common_name().collect())? != [cn]
             || values(subject.iter_organization().collect())? != [o]
         {
-            bail!("unexpected subject '{}'", subject)
+            bail!("unexpected subject '{subject}'")
         }
         Ok(())
     }
@@ -749,7 +757,7 @@ impl Pki {
                         16 => Ipv6Addr::from(<[u8; 16]>::try_from(*ip)?).to_string(),
                         _ => bail!("invalid IP address SAN"),
                     },
-                    other => bail!("unexpected SAN {:?}", other),
+                    other => bail!("unexpected SAN {other:?}"),
                 });
             }
         }
@@ -774,7 +782,7 @@ impl Pki {
 
     fn key_pair(name: &str) -> Result<KeyPair> {
         KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
-            .with_context(|| format!("Unable to generate key for '{}'", name))
+            .with_context(|| format!("Unable to generate key for '{name}'"))
     }
 
     /// The certificate parameters with the subject and validity. Hosts
@@ -787,7 +795,7 @@ impl Pki {
         validity: Duration,
     ) -> Result<CertificateParams> {
         let mut params = CertificateParams::new(hosts)
-            .with_context(|| format!("Invalid subject alternative names for '{}'", cn))?;
+            .with_context(|| format!("Invalid subject alternative names for '{cn}'"))?;
         let mut dn = DistinguishedName::new();
         dn.push(DnType::OrganizationName, o);
         dn.push(DnType::OrganizationalUnitName, ORGANIZATIONAL_UNIT);
@@ -808,7 +816,7 @@ impl Pki {
 
     /// Retrieve the node user
     fn node_user(node: &str) -> String {
-        format!("system:node:{}", node)
+        format!("system:node:{node}")
     }
 }
 
@@ -834,7 +842,7 @@ mod tests {
         for ext in cert.extensions() {
             match ext.parsed_extension() {
                 ParsedExtension::AuthorityKeyIdentifier(a) => {
-                    aki = a.key_identifier.as_ref().map(|k| k.0)
+                    aki = a.key_identifier.as_ref().map(|k| k.0);
                 }
                 ParsedExtension::SubjectKeyIdentifier(k) => ski = Some(k.0),
                 _ => {}
@@ -1000,7 +1008,7 @@ mod tests {
         ] {
             assert_eq!(
                 with_cert(identity, |cert| cert.subject().to_string())?,
-                format!("O={}, OU=kubernetes, CN={}", organization, common_name),
+                format!("O={organization}, OU=kubernetes, CN={common_name}"),
             );
         }
         Ok(())
@@ -1321,16 +1329,12 @@ mod tests {
         let ca = fs::read(pki.ca().key())?;
         fs::write(pki.ca().key(), "")?;
         let err = Pki::new(&c, &n).err().context("no error")?;
-        assert!(format!("{:#}", err).contains("etcd data"), "{:#}", err);
+        assert!(format!("{err:#}").contains("etcd data"), "{err:#}");
         fs::write(pki.ca().key(), ca)?;
 
         fs::remove_file(pki.service_account().key())?;
         let err = Pki::new(&c, &n).err().context("no error")?;
-        assert!(
-            format!("{:#}", err).contains("ServiceAccount key"),
-            "{:#}",
-            err
-        );
+        assert!(format!("{err:#}").contains("ServiceAccount key"), "{err:#}");
         Ok(())
     }
 

@@ -35,7 +35,7 @@ impl KubeletComponent {
     pub fn new(node: u8) -> Self {
         Self {
             node,
-            name: format!("Kubelet (node {})", node),
+            name: format!("Kubelet (node {node})"),
         }
     }
 }
@@ -81,27 +81,22 @@ impl Kubelet {
         Ok(())
     }
 
-    /// Start the kubelet for the given node index.
-    pub fn start(
+    /// Write the configuration file of the kubelet for the given node index
+    /// into `dir` and return its path.
+    fn write_config(
         config: &Config,
         node: u8,
+        node_name: &str,
         network: &Network,
         pki: &Pki,
-        kubeconfig: &KubeConfig,
-    ) -> ProcessState {
-        let node_name = Node::name(config, network, node);
-
-        let dir = config.root().join(KUBELET).join(&node_name);
-        let root_dir = dir.join("run");
-
-        create_dir_all(&dir).context("Unable to create kubelet directory")?;
-
+        dir: &Path,
+    ) -> Result<PathBuf> {
         // The serving certificate, the client certificate is part of the
         // kubeconfig
         let identity = pki
             .kubelet_servers()
             .get(node as usize)
-            .with_context(|| format!("Unable to retrieve kubelet identity for {}", node_name))?;
+            .with_context(|| format!("Unable to retrieve kubelet identity for {node_name}"))?;
 
         let ca = pki.ca().cert().display().to_string();
         let dns = network.dns()?;
@@ -147,6 +142,25 @@ impl Kubelet {
         };
         let cfg = dir.join("config.yml");
         write_if_changed(&cfg, &yml)?;
+        Ok(cfg)
+    }
+
+    /// Start the kubelet for the given node index.
+    pub fn start(
+        config: &Config,
+        node: u8,
+        network: &Network,
+        pki: &Pki,
+        kubeconfig: &KubeConfig,
+    ) -> ProcessState {
+        let node_name = Node::name(config, network, node);
+
+        let dir = config.root().join(KUBELET).join(&node_name);
+        let root_dir = dir.join("run");
+
+        create_dir_all(&dir).context("Unable to create kubelet directory")?;
+
+        let cfg = Self::write_config(config, node, &node_name, network, pki, &dir)?;
 
         let arg_config = format!("--config={}", cfg.display());
         let mut args = vec![
@@ -157,31 +171,28 @@ impl Kubelet {
                 kubeconfig
                     .kubelets()
                     .get(node as usize)
-                    .with_context(|| format!(
-                        "Unable to retrieve kubelet config for {}",
-                        node_name
-                    ))?
+                    .with_context(|| format!("Unable to retrieve kubelet config for {node_name}"))?
                     .display()
             ),
             "--v=2".into(),
         ];
         // The node IP is not part of the configuration file
         if let Some(ip) = network.node_ip(node)? {
-            args.push(format!("--node-ip={}", ip));
+            args.push(format!("--node-ip={ip}"));
         }
         let args = args.iter().map(String::as_str).collect::<Vec<_>>();
 
         let mut exec = None;
         let process = if config.multi_node() && !config.is_rootless() {
             // Run inside a container
-            let arg_hostname = &format!("--hostname-override={}", node_name);
+            let arg_hostname = &format!("--hostname-override={node_name}");
             let mut modargs: Vec<&str> = vec![arg_hostname];
             modargs.extend(&args);
             exec = Some((System::find_executable(KUBELET)?, arg_config.clone()));
             Container::exec(
                 config,
                 &dir,
-                &format!("Kubelet {}", node_name),
+                &format!("Kubelet {node_name}"),
                 KUBELET,
                 &node_name,
                 &modargs,
@@ -189,7 +200,7 @@ impl Kubelet {
         } else if config.multi_node() {
             // Rootless multi-node: direct process with hostname override and
             // its own device plugin directory
-            let arg_hostname = format!("--hostname-override={}", node_name);
+            let arg_hostname = format!("--hostname-override={node_name}");
             let mut modargs: Vec<&str> = vec![&arg_hostname];
             modargs.extend(&args);
             let device_plugins = dir.join("device-plugins");
@@ -259,8 +270,8 @@ mod tests {
         assert!(yml.contains("- \"10.10.64.2\""));
         assert!(yml.contains("podCIDR: \"10.10.128.0/18\""));
         assert!(yml.contains("containerRuntimeEndpoint: \"unix:///run/crio/crio.sock\""));
-        assert!(yml.contains(&format!("port: {}", KUBELET_PORT_BASE)));
-        assert!(yml.contains(&format!("healthzPort: {}", HEALTHZ_PORT_BASE)));
+        assert!(yml.contains(&format!("port: {KUBELET_PORT_BASE}")));
+        assert!(yml.contains(&format!("healthzPort: {HEALTHZ_PORT_BASE}")));
         assert!(yml.contains("resolvConf: \"/run/systemd/resolve/resolv.conf\""));
     }
 

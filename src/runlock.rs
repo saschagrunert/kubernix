@@ -39,6 +39,32 @@ const FD_ENV: &str = "_KUBERNIX_LOCK_FD";
 /// The locks of all processes.
 const PROC_LOCKS: &str = "/proc/locks";
 
+/// The process which holds the lock of a run directory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Holder {
+    /// No process holds the lock.
+    Free,
+    /// The process with the PID holds the lock.
+    Pid(i32),
+    /// A process holds the lock, but its PID is unknown.
+    Unknown,
+}
+
+impl Holder {
+    /// Whether a process holds the lock.
+    pub(crate) fn is_held(self) -> bool {
+        self != Self::Free
+    }
+
+    /// The PID of the process which holds the lock, if known.
+    pub(crate) fn pid(self) -> Option<i32> {
+        match self {
+            Self::Pid(pid) => Some(pid),
+            Self::Free | Self::Unknown => None,
+        }
+    }
+}
+
 /// An exclusive lock of the run directory, released once the file
 /// descriptor gets closed in all processes which inherited it.
 pub(crate) struct RunLock {
@@ -62,7 +88,7 @@ impl RunLock {
         // rootlesskit does not pass the descriptor to its child, but keeps
         // the lock held until the child exits.
         if inherited.is_some()
-            && let Some(Some(holder)) = Self::holder(path)?
+            && let Holder::Pid(holder) = Self::holder(path)?
             && ProcStat::is_ancestor(holder)
         {
             return Ok(Some(Self { file: None }));
@@ -130,17 +156,19 @@ impl RunLock {
         cmd.env_remove(FD_ENV);
     }
 
-    /// Check if a process holds the lock of `path` without taking it.
-    /// Returns `None` if the lock is free, otherwise the PID of the process
-    /// which took it, if known.
-    pub fn holder(path: &Path) -> Result<Option<Option<i32>>> {
+    /// Check which process holds the lock of `path` without taking it.
+    pub fn holder(path: &Path) -> Result<Holder> {
         let file = match File::open(path) {
             Ok(file) => file,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Holder::Free),
             // The lock file of another user, which is only readable by
             // its owner
             Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                return Ok(Self::locked(path)?.then_some(None));
+                return Ok(if Self::locked(path)? {
+                    Holder::Unknown
+                } else {
+                    Holder::Free
+                });
             }
             Err(e) => {
                 return Err(e)
@@ -151,13 +179,12 @@ impl RunLock {
         fcntl(&file, FcntlArg::F_OFD_GETLK(&mut flock))
             .with_context(|| format!("Unable to check the lock '{}'", path.display()))?;
         if i32::from(flock.l_type) == libc::F_UNLCK {
-            return Ok(None);
+            return Ok(Holder::Free);
         }
-        Ok(Some(
-            fs::read_to_string(path)
-                .ok()
-                .and_then(|pid| pid.trim().parse().ok()),
-        ))
+        Ok(fs::read_to_string(path)
+            .ok()
+            .and_then(|pid| pid.trim().parse().ok())
+            .map_or(Holder::Unknown, Holder::Pid))
     }
 
     /// Check via `/proc/locks` whether a process holds a lock of `path`,
@@ -166,7 +193,7 @@ impl RunLock {
         let metadata = fs::metadata(path)
             .with_context(|| format!("Unable to access lock file '{}'", path.display()))?;
         let locks = fs::read_to_string(PROC_LOCKS)
-            .with_context(|| format!("Unable to read '{}'", PROC_LOCKS))?;
+            .with_context(|| format!("Unable to read '{PROC_LOCKS}'"))?;
         Ok(Self::locks_contain(&locks, metadata.dev(), metadata.ino()))
     }
 
@@ -198,7 +225,7 @@ pub(crate) mod tests {
     /// concurrently hold a copy of the descriptor until they exec.
     pub(crate) fn released(path: &Path) -> Result<bool> {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while RunLock::holder(path)?.is_some() {
+        while RunLock::holder(path)?.is_held() {
             if Instant::now() >= deadline {
                 return Ok(false);
             }
@@ -221,11 +248,11 @@ pub(crate) mod tests {
     fn acquire_is_exclusive() -> Result<()> {
         let dir = tempdir()?;
         let path = dir.path().join("lock");
-        assert_eq!(RunLock::holder(&path)?, None);
+        assert_eq!(RunLock::holder(&path)?, Holder::Free);
 
         let lock = RunLock::acquire_with(&path, None)?.context("not acquired")?;
         assert!(RunLock::acquire_with(&path, None)?.is_none());
-        assert_eq!(RunLock::holder(&path)?, Some(Some(i32::try_from(id())?)));
+        assert_eq!(RunLock::holder(&path)?, Holder::Pid(i32::try_from(id())?));
 
         drop(lock);
         assert!(released(&path)?);
@@ -285,7 +312,7 @@ pub(crate) mod tests {
             RunLock::acquire_with(&path, Some(dup(file(&lock)?)?))?.context("not adopted")?;
 
         drop(lock);
-        assert!(RunLock::holder(&path)?.is_some());
+        assert!(RunLock::holder(&path)?.is_held());
         drop(adopted);
         assert!(released(&path)?);
         Ok(())

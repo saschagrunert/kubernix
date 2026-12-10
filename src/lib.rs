@@ -129,7 +129,7 @@ use process::ProcStat;
 use process::Stoppables;
 use progress::Progress;
 use rootless::Rootless;
-use runlock::RunLock;
+use runlock::{Holder, RunLock};
 use system::System;
 
 /// The internal environment variable which marks the stage running inside
@@ -291,7 +291,7 @@ impl Status {
         }
         let mut out: String = lines
             .iter()
-            .map(|(k, v)| format!("{:<12} {}\n", format!("{}:", k), v))
+            .map(|(k, v)| format!("{:<12} {v}\n", format!("{k}:")))
             .collect();
         for node in self
             .cluster
@@ -474,7 +474,7 @@ impl Kubernix {
         if !config.is_rootless() || std::env::var(ROOTLESS_ENV).as_deref() == Ok("1") {
             return vec![];
         }
-        let ns = |pid: &str, name: &str| fs::read_link(format!("/proc/{}/ns/{}", pid, name)).ok();
+        let ns = |pid: &str, name: &str| fs::read_link(format!("/proc/{pid}/ns/{name}")).ok();
         [("user", "-U"), ("mnt", "-m"), ("net", "-n")]
             .into_iter()
             .filter(|(name, _)| {
@@ -499,7 +499,7 @@ impl Kubernix {
         let mut args: Vec<String> = vec![];
         if !namespaces.is_empty() {
             args.extend(["nsenter".into(), "-t".into(), pid.to_string()]);
-            args.extend(namespaces.iter().map(|x| x.to_string()));
+            args.extend(namespaces.iter().map(ToString::to_string));
             if namespaces.contains(&"-U") {
                 args.push("--preserve-credentials".into());
             }
@@ -524,7 +524,7 @@ impl Kubernix {
         } else {
             // Pass the command as positional parameters, which avoids any
             // further quoting.
-            args.extend([format!("{} && exec \"$@\"", source), "kubernix".into()]);
+            args.extend([format!("{source} && exec \"$@\""), "kubernix".into()]);
             args.extend(command.iter().cloned());
         }
         Ok(args)
@@ -564,7 +564,7 @@ impl Kubernix {
         // shell, which forwards it to its jobs. Keep waiting for the cleanup
         // to report its result.
         if let Err(e) = signals::survive_hangup() {
-            debug!("Unable to handle SIGHUP: {:#}", e);
+            debug!("Unable to handle SIGHUP: {e:#}");
         }
         if !Self::prepare_env(&mut config, false)?.exists() {
             info!("No kubernix cluster found in '{}'", config.root().display());
@@ -575,21 +575,20 @@ impl Kubernix {
         let state = Self::state(&config)?;
         let pid = match state {
             State::Stopped => {
-                info!("No running kubernix cluster found in '{}'", root);
+                info!("No running kubernix cluster found in '{root}'");
                 Self::remove_stale(&config);
                 return Ok(false);
             }
             State::Starting(None) => bail!(
-                "The kubernix cluster in '{}' is starting and its PID is unknown, \
-                 retry once it is up",
-                root
+                "The kubernix cluster in '{root}' is starting and its PID is unknown, \
+                 retry once it is up"
             ),
             State::Starting(Some(pid)) | State::Running(pid) => pid,
         };
         // The process which took the lock: the same one in root mode, and
         // rootlesskit in rootless mode, which keeps the API server port
         // published until it exits.
-        let holder = RunLock::holder(&Self::lock_file(&config))?.flatten();
+        let holder = RunLock::holder(&Self::lock_file(&config))?.pid();
         // The processes with their start times, which tell apart a PID
         // which gets reused while waiting, without the exited ones.
         let started = |pid| ProcStat::read(pid).map(|s| (pid, s.start_time));
@@ -614,27 +613,25 @@ impl Kubernix {
                 Config::sudo_command_line(),
             ),
             Err(e) => {
-                return Err(e).with_context(|| format!("Unable to stop kubernix (PID {})", pid));
+                return Err(e).with_context(|| format!("Unable to stop kubernix (PID {pid})"));
             }
         }
 
         let deadline = Instant::now() + Duration::from_secs(timeout);
-        while RunLock::holder(&Self::lock_file(&config))?.is_some()
+        while RunLock::holder(&Self::lock_file(&config))?.is_held()
             || processes
                 .iter()
                 .any(|(pid, start)| ProcStat::alive_since(*pid, *start))
         {
             if Instant::now() >= deadline {
                 bail!(
-                    "kubernix (PID {}) did not finish the cleanup within {}s, \
-                     run 'kubernix stop' again to force quit it",
-                    pid,
-                    timeout
+                    "kubernix (PID {pid}) did not finish the cleanup within {timeout}s, \
+                     run 'kubernix stop' again to force quit it"
                 )
             }
             sleep(Duration::from_millis(200));
         }
-        info!("Stopped kubernix cluster in '{}'", root);
+        info!("Stopped kubernix cluster in '{root}'");
         Ok(true)
     }
 
@@ -652,7 +649,7 @@ impl Kubernix {
                 Self::umount_below(config.root(), Duration::ZERO);
             }
             Ok(None) => debug!("Another kubernix instance started, skipping the stale cleanup"),
-            Err(e) => warn!("Unable to lock the run directory: {:#}", e),
+            Err(e) => warn!("Unable to lock the run directory: {e:#}"),
         }
     }
 
@@ -674,7 +671,7 @@ impl Kubernix {
             _ => host_path,
         };
         if let Err(e) = Container::remove_stale(config, Some(&path)) {
-            debug!("Unable to remove stale node containers: {:#}", e);
+            debug!("Unable to remove stale node containers: {e:#}");
         }
     }
 
@@ -705,7 +702,7 @@ impl Kubernix {
             api_server: format!("https://{}:{}", Ipv4Addr::LOCALHOST, API_SERVER_PORT),
             node_status: match state {
                 State::Running(_) => Self::node_status(&config)
-                    .inspect_err(|e| warn!("Unable to retrieve the node status: {:#}", e))
+                    .inspect_err(|e| warn!("Unable to retrieve the node status: {e:#}"))
                     .ok(),
                 _ => None,
             },
@@ -879,27 +876,23 @@ impl Kubernix {
     /// of the previous stage, which fails if another instance uses it.
     fn lock(config: &Config) -> Result<RunLock> {
         let path = Self::lock_file(config);
-        match RunLock::acquire(&path)? {
-            Some(lock) => {
-                // No other instance runs, so the PID file is a leftover of
-                // an unclean exit.
-                Self::remove_pid_file(config);
-                Ok(lock)
-            }
-            None => {
-                let pid = RunLock::holder(&path)
-                    .ok()
-                    .flatten()
-                    .flatten()
-                    .map(|pid| format!(" (PID {})", pid))
-                    .unwrap_or_default();
-                bail!(
-                    "Another kubernix instance{} is already running in '{}', \
-                     use 'kubernix shell' to access it or a different --root",
-                    pid,
-                    config.root().display(),
-                )
-            }
+        if let Some(lock) = RunLock::acquire(&path)? {
+            // No other instance runs, so the PID file is a leftover of
+            // an unclean exit.
+            Self::remove_pid_file(config);
+            Ok(lock)
+        } else {
+            let pid = RunLock::holder(&path)
+                .ok()
+                .and_then(Holder::pid)
+                .map(|pid| format!(" (PID {pid})"))
+                .unwrap_or_default();
+            bail!(
+                "Another kubernix instance{} is already running in '{}', \
+                 use 'kubernix shell' to access it or a different --root",
+                pid,
+                config.root().display(),
+            )
         }
     }
 
@@ -907,8 +900,9 @@ impl Kubernix {
     /// considered while the lock is held, since stale ones get removed
     /// when taking the lock.
     fn state(config: &Config) -> Result<State> {
-        let Some(holder) = RunLock::holder(&Self::lock_file(config))? else {
-            return Ok(State::Stopped);
+        let holder = match RunLock::holder(&Self::lock_file(config))? {
+            Holder::Free => return Ok(State::Stopped),
+            holder => holder.pid(),
         };
 
         let pid_file = Self::pid_file(config);
@@ -939,8 +933,8 @@ impl Kubernix {
     fn running_pid(config: &Config) -> Result<i32> {
         let root = config.root().display();
         match Self::state(config)? {
-            State::Stopped => bail!("No running kubernix cluster found in '{}'", root),
-            State::Starting(_) => bail!("The kubernix cluster in '{}' is not ready yet", root),
+            State::Stopped => bail!("No running kubernix cluster found in '{root}'"),
+            State::Starting(_) => bail!("The kubernix cluster in '{root}' is not ready yet"),
             State::Running(pid) => Ok(pid),
         }
     }
@@ -1051,7 +1045,7 @@ impl Kubernix {
                 for process in group.iter_mut() {
                     s.spawn(move || {
                         if let Err(e) = process.stop() {
-                            warn!("{:#}", e)
+                            warn!("{e:#}");
                         }
                     });
                 }
@@ -1244,7 +1238,7 @@ impl Kubernix {
                     CoreDns::apply(&addon_config, &addon_network, &kubectl, &addon_shutdown)
                 && !addon_shutdown.load(Ordering::Relaxed)
             {
-                error!("Failed to deploy CoreDNS addon: {:#}", e);
+                error!("Failed to deploy CoreDNS addon: {e:#}");
             }
         }));
     }
@@ -1468,7 +1462,7 @@ impl Kubernix {
             let mount_points = match Self::read_mount_points(root) {
                 Ok(mount_points) => mount_points,
                 Err(e) => {
-                    warn!("Unable to retrieve mounts: {:#}", e);
+                    warn!("Unable to retrieve mounts: {e:#}");
                     return;
                 }
             };
@@ -1534,18 +1528,15 @@ impl Kubernix {
             let escape = bytes.get(i + 1..i + 4).filter(|digits| {
                 bytes[i] == b'\\' && digits.iter().all(|d| (b'0'..=b'7').contains(d))
             });
-            match escape {
-                Some(digits) => {
-                    let value = digits
-                        .iter()
-                        .fold(0u32, |acc, d| acc * 8 + u32::from(d - b'0'));
-                    out.push(u8::try_from(value).unwrap_or(b'?'));
-                    i += 4;
-                }
-                None => {
-                    out.push(bytes[i]);
-                    i += 1;
-                }
+            if let Some(digits) = escape {
+                let value = digits
+                    .iter()
+                    .fold(0u32, |acc, d| acc * 8 + u32::from(d - b'0'));
+                out.push(u8::try_from(value).unwrap_or(b'?'));
+                i += 4;
+            } else {
+                out.push(bytes[i]);
+                i += 1;
             }
         }
         PathBuf::from(OsString::from_vec(out))
@@ -1730,8 +1721,8 @@ mod tests {
                     vec![
                         "Controller Manager".to_owned(),
                         "Scheduler".to_owned(),
-                        format!("{} (node 0)", runtime),
-                        format!("{} (node 1)", runtime),
+                        format!("{runtime} (node 0)"),
+                        format!("{runtime} (node 1)"),
                         "Proxy".to_owned(),
                     ],
                 ),
@@ -1874,8 +1865,7 @@ mod tests {
         let hint = Kubernix::rootless_storage_hint(Path::new("/run dir"));
         assert!(
             hint.ends_with("unshare --map-auto --map-root-user rm -rf '/run dir'"),
-            "{}",
-            hint
+            "{hint}"
         );
     }
 
@@ -1903,7 +1893,7 @@ mod tests {
             .err()
             .context("expected error")?
             .to_string();
-        assert!(err.contains("already running"), "{}", err);
+        assert!(err.contains("already running"), "{err}");
         drop(lock);
         assert!(runlock::tests::released(&Kubernix::lock_file(&config))?);
         Kubernix::lock(&config)?;
@@ -1914,11 +1904,11 @@ mod tests {
     fn running_pid_requires_running_instance() -> Result<()> {
         let config = config::tests::test_config()?;
         let err = Kubernix::running_pid(&config).unwrap_err().to_string();
-        assert!(err.contains("No running kubernix cluster"), "{}", err);
+        assert!(err.contains("No running kubernix cluster"), "{err}");
 
         let _lock = Kubernix::lock(&config)?;
         let err = Kubernix::running_pid(&config).unwrap_err().to_string();
-        assert!(err.contains("not ready yet"), "{}", err);
+        assert!(err.contains("not ready yet"), "{err}");
 
         fs::write(Kubernix::pid_file(&config), id().to_string())?;
         assert_eq!(Kubernix::running_pid(&config)?, i32::try_from(id())?);
@@ -1936,14 +1926,17 @@ mod tests {
         // A stale PID file without the lock does not count
         fs::write(Kubernix::pid_file(&config), id().to_string())?;
         assert_eq!(Kubernix::state(&config)?, State::Stopped);
-        assert_eq!(RunLock::holder(&Kubernix::lock_file(&config))?, None);
+        assert_eq!(
+            RunLock::holder(&Kubernix::lock_file(&config))?,
+            Holder::Free
+        );
 
         // Taking the lock removes the stale PID file
         let lock = Kubernix::lock(&config)?;
         let pid = i32::try_from(id())?;
         assert_eq!(
             RunLock::holder(&Kubernix::lock_file(&config))?,
-            Some(Some(pid))
+            Holder::Pid(pid)
         );
         assert!(!Kubernix::pid_file(&config).exists());
         assert_eq!(Kubernix::state(&config)?, State::Starting(Some(pid)));
@@ -2076,7 +2069,8 @@ mod tests {
         temp_env::with_var_unset(ROOTLESS_ENV, || -> Result<()> {
             // The own namespaces are shared
             let config = config::tests::test_config_rootless()?;
-            assert!(Kubernix::shell_namespaces(&config, pid).is_empty());
+            let got = Kubernix::shell_namespaces(&config, pid);
+            assert!(got.is_empty(), "{got:?}");
 
             // Unknown ones get entered
             assert_eq!(
@@ -2086,7 +2080,8 @@ mod tests {
 
             // Root mode does not enter any
             let config = config::tests::test_config()?;
-            assert!(Kubernix::shell_namespaces(&config, i32::MAX).is_empty());
+            let got = Kubernix::shell_namespaces(&config, i32::MAX);
+            assert!(got.is_empty(), "{got:?}");
             Ok(())
         })
     }
@@ -2124,7 +2119,7 @@ mod tests {
         let root = config.root().display();
         assert_eq!(
             run(&config)?,
-            (Some(7), format!("/it's/admin a 'b' {} unset", root))
+            (Some(7), format!("/it's/admin a 'b' {root} unset"))
         );
 
         // The shells of a rootless cluster are marked
@@ -2132,7 +2127,7 @@ mod tests {
         rootless.set_rootless(true);
         assert_eq!(
             run(&rootless)?,
-            (Some(7), format!("/it's/admin a 'b' {} {}", root, root))
+            (Some(7), format!("/it's/admin a 'b' {root} {root}"))
         );
         Ok(())
     }
@@ -2178,7 +2173,7 @@ mod tests {
         // start a cluster
         assert!(mode(true, true, false, true, false)?);
         let err = mode(true, true, false, true, true).unwrap_err().to_string();
-        assert!(err.contains("shell of a rootless cluster"), "{}", err);
+        assert!(err.contains("shell of a rootless cluster"), "{err}");
         Ok(())
     }
 
@@ -2298,13 +2293,13 @@ mod tests {
     #[test]
     fn read_mount_points_empty_for_nonexistent_root() {
         let points = Kubernix::read_mount_points(Path::new("/nonexistent")).unwrap();
-        assert!(points.is_empty());
+        assert!(points.is_empty(), "{points:?}");
     }
 
     #[test]
     fn read_mount_points_excludes_root_itself() {
         let dir = tempdir().unwrap();
         let points = Kubernix::read_mount_points(dir.path()).unwrap();
-        assert!(points.is_empty());
+        assert!(points.is_empty(), "{points:?}");
     }
 }

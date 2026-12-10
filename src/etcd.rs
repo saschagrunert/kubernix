@@ -77,7 +77,7 @@ impl Etcd {
                 &format!("--key-file={}", pki.etcd().key().display()),
                 &format!("--listen-client-urls=https://{}", network.etcd_client()),
                 &format!("--listen-peer-urls=https://{}", network.etcd_peer()),
-                &format!("--name={}", ETCD),
+                &format!("--name={ETCD}"),
                 &format!("--peer-cert-file={}", pki.etcd_peer().cert().display()),
                 &format!("--peer-key-file={}", pki.etcd_peer().key().display()),
                 &format!("--peer-trusted-ca-file={}", pki.etcd_ca().cert().display()),

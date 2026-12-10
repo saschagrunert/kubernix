@@ -31,7 +31,7 @@ declare -A EXCLUDE=(
 SYSTEM="$(nix eval --raw --impure --expr 'builtins.currentSystem')"
 
 # Query nix for all package versions from the devShell
-VERSIONS=$(nix eval --json "${ROOT_DIR}#devShells.${SYSTEM}.default.buildInputs" \
+VERSIONS=$(nix eval --json "${ROOT_DIR}#devShells.${SYSTEM}.default.nativeBuildInputs" \
     --apply 'builtins.map (p: { name = p.pname or p.name; version = let v = p.version or ""; in if v == "" then "unknown" else v; })')
 
 # Apply name mapping and exclusions, then sort by display name

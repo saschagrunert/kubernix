@@ -280,7 +280,7 @@ impl Nix {
             .context("Unable to run nix print-dev-env")?;
         let status = Self::wait_cancelable(&mut child, signals::requested)?;
         if !status.success() {
-            bail!("Unable to evaluate the Nix environment (exit: {})", status);
+            bail!("Unable to evaluate the Nix environment (exit: {status})");
         }
         if !Self::is_usable(&profile) {
             bail!(
@@ -427,7 +427,7 @@ impl Nix {
         create_dir_all(dir).context("Unable to create nix directory")?;
         for (name, content) in files {
             write_file(&dir.join(name), content.as_bytes())
-                .with_context(|| format!("Unable to write {}", name))?;
+                .with_context(|| format!("Unable to write {name}"))?;
         }
         Ok(true)
     }
@@ -456,8 +456,7 @@ impl Nix {
             "x86_64" => Ok("x86_64-linux"),
             "aarch64" => Ok("aarch64-linux"),
             arch => bail!(
-                "unsupported architecture '{}' (only x86_64 and aarch64 Linux are supported)",
-                arch,
+                "unsupported architecture '{arch}' (only x86_64 and aarch64 Linux are supported)",
             ),
         }
     }
@@ -529,7 +528,7 @@ mod tests {
         let dir = root.path().join(Nix::DIR);
         let files: Vec<(&str, String)> = Nix::FILES
             .iter()
-            .map(|name| (*name, format!("{} content", name)))
+            .map(|name| (*name, format!("{name} content")))
             .collect();
         Nix::write_files(&dir, &files)?;
         let profile = Nix::profile_path(root.path())?;
@@ -557,10 +556,7 @@ mod tests {
         assert!(!Nix::is_usable(&profile));
 
         let env = |path: &str| {
-            format!(
-                r#"{{"variables": {{"PATH": {{"type": "exported", "value": "{}"}}}}}}"#,
-                path
-            )
+            format!(r#"{{"variables": {{"PATH": {{"type": "exported", "value": "{path}"}}}}}}"#)
         };
         fs::write(&profile, env("/usr/bin:/bin"))?;
         assert!(Nix::is_usable(&profile));
@@ -595,8 +591,7 @@ mod tests {
         let system = Nix::nix_system().unwrap();
         assert!(
             system == "x86_64-linux" || system == "aarch64-linux",
-            "unexpected system: {}",
-            system,
+            "unexpected system: {system}",
         );
         assert!(system.ends_with("-linux"));
     }

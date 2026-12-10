@@ -150,7 +150,7 @@ impl HostState {
         if changed {
             let content = saved
                 .iter()
-                .map(|(k, v)| format!("{}={}\n", k, v))
+                .map(|(k, v)| format!("{k}={v}\n"))
                 .collect::<String>();
             self.write(&content)
                 .context("Unable to save the host state")?;
@@ -173,23 +173,22 @@ impl HostState {
         let mut failed = String::new();
         for (key, value) in self.read()? {
             if !SYSCTLS.contains(&key.as_str()) {
-                debug!("Not restoring sysctl '{}'", key);
+                debug!("Not restoring sysctl '{key}'");
                 continue;
             }
             if read_sysctl(&self.proc_sys, &key).is_ok_and(|x| x == value) {
                 continue;
             }
             if !sysctl_path(&self.proc_sys, &key).exists() {
-                debug!("Not restoring sysctl '{}', it does not exist", key);
+                debug!("Not restoring sysctl '{key}', it does not exist");
                 continue;
             }
-            debug!("Restoring sysctl '{}' to '{}'", key, value);
+            debug!("Restoring sysctl '{key}' to '{value}'");
             if let Err(e) = write_sysctl(&self.proc_sys, &key, &value) {
                 warn!(
-                    "Unable to restore sysctl '{}' to '{}', keeping it for the next run: {}",
-                    key, value, e
+                    "Unable to restore sysctl '{key}' to '{value}', keeping it for the next run: {e}"
                 );
-                failed.push_str(&format!("{}={}\n", key, value));
+                failed.push_str(&format!("{key}={value}\n"));
             }
         }
         self.write(&failed)
@@ -204,13 +203,13 @@ impl HostState {
         self.released = true;
         debug!("Restoring the host state");
         if let Err(e) = self.restore() {
-            warn!("Unable to restore the host state: {:#}", e);
+            warn!("Unable to restore the host state: {e:#}");
         }
         cleanup();
         // Closing the file releases the lock as well, but child processes
         // may share the open file description between fork and exec
         if let Err(e) = try_lock(&self.lock, libc::F_UNLCK) {
-            debug!("Unable to unlock the host state: {}", e);
+            debug!("Unable to unlock the host state: {e}");
         }
     }
 }
@@ -240,7 +239,7 @@ mod tests {
         ] {
             let path = proc_sys.join(key.replace('.', "/"));
             fs::create_dir_all(path.parent().context("no parent")?)?;
-            fs::write(path, format!("{}\n", value))?;
+            fs::write(path, format!("{value}\n"))?;
         }
         Ok((dir, file, proc_sys))
     }
@@ -377,7 +376,8 @@ mod tests {
         // Without a state file, nothing gets restored
         fs::remove_file(&file)?;
         let mut state = HostState::acquire(&file, &proc_sys)?.context("locked")?;
-        assert!(state.read()?.is_empty());
+        let got = state.read()?;
+        assert!(got.is_empty(), "{got:?}");
         state.release(|| {});
         let mut entries = fs::read_dir(dir.path())?
             .map(|e| Ok(e?.file_name().to_string_lossy().into_owned()))

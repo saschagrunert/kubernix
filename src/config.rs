@@ -537,7 +537,7 @@ impl Config {
     fn parse_cidr(s: &str) -> Result<Ipv4Network, String> {
         s.parse()
             .map(Self::normalize_cidr)
-            .map_err(|e| format!("{}", e))
+            .map_err(|e| format!("{e}"))
     }
 
     /// Remove the host bits of the CIDR.
@@ -754,9 +754,9 @@ impl Config {
     pub(crate) fn remove_command(root: &Path, rootless: bool) -> String {
         let root = crate::shell::quote(&root.display().to_string());
         if rootless {
-            format!("unshare --map-auto --map-root-user rm -rf {}", root)
+            format!("unshare --map-auto --map-root-user rm -rf {root}")
         } else {
-            format!("sudo rm -rf {}", root)
+            format!("sudo rm -rf {root}")
         }
     }
 
@@ -806,9 +806,8 @@ impl Config {
         format!(
             ". Without sudo (SUDO_UID is not set, for example via su, doas, a root login or \
              inside a container), only directories of root are trusted. Run kubernix via \
-             sudo as uid {}, which trusts the invoking user, or use a run directory of \
-             root, for example --root /var/lib/kubernix",
-            uid
+             sudo as uid {uid}, which trusts the invoking user, or use a run directory of \
+             root, for example --root /var/lib/kubernix"
         )
     }
 
@@ -1132,9 +1131,8 @@ impl Config {
                 .all(|attr| identifier(attr) && !KEYWORDS.contains(&attr))
             {
                 bail!(
-                    "Invalid package '{}', expected a nixpkgs attribute path like 'jq' or \
+                    "Invalid package '{pkg}', expected a nixpkgs attribute path like 'jq' or \
                      'python3Packages.pyyaml'",
-                    pkg,
                 )
             }
         }
@@ -1401,8 +1399,10 @@ pub mod tests {
     fn untrusted_owner_hint() {
         // Only without sudo and for owners other than root
         assert!(Config::untrusted_owner_hint(&[0], 1000).contains("SUDO_UID"));
-        assert!(Config::untrusted_owner_hint(&[0], 0).is_empty());
-        assert!(Config::untrusted_owner_hint(&[0, 1000], 1001).is_empty());
+        let got = Config::untrusted_owner_hint(&[0], 0);
+        assert!(got.is_empty(), "{got:?}");
+        let got = Config::untrusted_owner_hint(&[0, 1000], 1001);
+        assert!(got.is_empty(), "{got:?}");
     }
 
     #[test]
@@ -1651,7 +1651,7 @@ root = "root"
         assert_eq!(c.container_runtime(), "docker");
         let help = Config::command().render_help().to_string();
         for short in ["-e,", "-f,", "-u,"] {
-            assert!(!help.contains(short), "{}", help);
+            assert!(!help.contains(short), "{help}");
         }
         Ok(())
     }
@@ -1679,12 +1679,11 @@ root = "root"
             c.to_file()?;
             let content = read_to_string(c.root.join(Config::FILENAME))?;
             assert!(
-                content.starts_with(&format!("version = {}\n", version)),
-                "{}",
-                content
+                content.starts_with(&format!("version = {version}\n")),
+                "{content}"
             );
-            assert_eq!(content.contains("nri = true"), nri, "{}", content);
-            assert!(!content.contains("nri = false"), "{}", content);
+            assert_eq!(content.contains("nri = true"), nri, "{content}");
+            assert!(!content.contains("nri = false"), "{content}");
         }
         Ok(())
     }
@@ -1714,10 +1713,10 @@ root = "root"
             let mut c = test_config()?;
             c.root = stored.root.clone();
             let err = c.load_file().err().context("expected error")?.to_string();
-            assert!(err.contains("has format version"), "{}", err);
-            assert!(err.contains("cannot be migrated"), "{}", err);
+            assert!(err.contains("has format version"), "{err}");
+            assert!(err.contains("cannot be migrated"), "{err}");
             let remove = format!("sudo rm -rf '{}'", c.root().display());
-            assert!(err.ends_with(&remove), "{}", err);
+            assert!(err.ends_with(&remove), "{err}");
             assert_eq!(read_to_string(&file)?, old);
         }
         Ok(())
@@ -1730,7 +1729,7 @@ root = "root"
         stored.to_file()?;
         let file = stored.root.join(Config::FILENAME);
         let content = read_to_string(&file)?;
-        assert!(content.starts_with("version = 2\n"), "{}", content);
+        assert!(content.starts_with("version = 2\n"), "{content}");
 
         let mut c = test_config()?;
         c.root = stored.root.clone();
@@ -1748,8 +1747,8 @@ root = "root"
         let content = format!("version = {}\nnodes = \"many\"\n", Config::VERSION + 1);
         fs::write(&file, &content)?;
         let err = c.load_file().err().context("expected error")?.to_string();
-        assert!(err.contains("of a newer kubernix"), "{}", err);
-        assert!(err.contains("remove the run directory"), "{}", err);
+        assert!(err.contains("of a newer kubernix"), "{err}");
+        assert!(err.contains("remove the run directory"), "{err}");
         assert_eq!(read_to_string(&file)?, content);
         Ok(())
     }
@@ -1758,7 +1757,7 @@ root = "root"
     fn check_version_bounds() -> Result<()> {
         let c = test_config()?;
         let err = c.check_version(u32::MAX, false).unwrap_err().to_string();
-        assert!(err.contains("newer kubernix"), "{}", err);
+        assert!(err.contains("newer kubernix"), "{err}");
         assert!(!c.check_version(Config::VERSION, false)?);
         assert!(!c.check_version(Config::COMPATIBLE_VERSION, false)?);
         assert_eq!(
@@ -1772,7 +1771,7 @@ root = "root"
             "unshare --map-auto --map-root-user rm -rf '{}'",
             c.root().display()
         );
-        assert!(err.ends_with(&remove), "{}", err);
+        assert!(err.ends_with(&remove), "{err}");
         Ok(())
     }
 
@@ -1782,7 +1781,8 @@ root = "root"
         assert_eq!(c.packages(), ["kubernetes-helm", "jq"]);
         assert!(c.is_explicit("packages"));
         let c = parse_env(&[], &[("KUBERNIX_PACKAGES", "")])?;
-        assert!(c.packages().is_empty());
+        let got = c.packages();
+        assert!(got.is_empty(), "{got:?}");
         assert!(c.is_explicit("packages"));
         Ok(())
     }
@@ -1797,7 +1797,8 @@ root = "root"
             assert_eq!(parse(args)?.packages(), ["helm", "jq"]);
         }
         let c = parse(&["--packages="])?;
-        assert!(c.packages().is_empty());
+        let got = c.packages();
+        assert!(got.is_empty(), "{got:?}");
         assert!(c.is_explicit("packages"));
 
         // Values are not separated by spaces, so they do not swallow the
@@ -1814,7 +1815,8 @@ root = "root"
         let c = parse_env(&[], &[("KUBERNIX_ADDONS", "coredns,coredns")])?;
         assert_eq!(c.addons(), [Addon::Coredns, Addon::Coredns]);
         let c = parse_env(&[], &[("KUBERNIX_ADDONS", "none")])?;
-        assert!(c.addons().is_empty());
+        let got = c.addons();
+        assert!(got.is_empty(), "{got:?}");
         Ok(())
     }
 
@@ -1824,15 +1826,17 @@ root = "root"
         assert_eq!(c.addons(), [Addon::Coredns, Addon::Coredns]);
         assert_eq!(parse(&[])?.addons(), [Addon::Coredns]);
         assert_eq!(parse(&["--addons=coredns"])?.addons(), [Addon::Coredns]);
-        assert!(parse(&["--addons=none"])?.addons().is_empty());
-        assert!(parse(&["--addons", "none"])?.addons().is_empty());
+        let c = parse(&["--addons=none"])?;
+        assert!(c.addons().is_empty(), "{:?}", c.addons());
+        let c = parse(&["--addons", "none"])?;
+        assert!(c.addons().is_empty(), "{:?}", c.addons());
         assert!(parse(&["-a"]).is_err());
         assert!(parse(&["--addons=coredns,invalid"]).is_err());
         let err = parse(&["--addons=coredns,none"])
             .err()
             .context("expected error")?
             .to_string();
-        assert!(err.contains("cannot be combined"), "{}", err);
+        assert!(err.contains("cannot be combined"), "{err}");
 
         let c = parse(&["-a", "coredns", "status"])?;
         assert_eq!(c.addons(), [Addon::Coredns]);
@@ -2050,7 +2054,8 @@ root = "root"
         let c = existing(&stored, &["--overlay=", "--packages="])?;
         assert_eq!(c.overlay(), None);
         assert_eq!(c.dockerfile(), Some(Path::new("/D")));
-        assert!(c.packages().is_empty());
+        let got = c.packages();
+        assert!(got.is_empty(), "{got:?}");
         let c = existing_env(&stored, &[], &vars)?;
         assert_eq!(c.overlay(), None);
         assert_eq!(c.dockerfile(), None);
@@ -2092,7 +2097,7 @@ root = "root"
         ] {
             c.packages = vec![pkg.into()];
             let err = c.validate().err().context(pkg)?.to_string();
-            assert!(err.contains("Invalid package"), "{}", err);
+            assert!(err.contains("Invalid package"), "{err}");
         }
         Ok(())
     }
@@ -2103,13 +2108,13 @@ root = "root"
         let file = c.root().join("overlay.nix");
         c.overlay = Some(file.clone());
         let err = c.validate().err().context("expected error")?.to_string();
-        assert!(err.contains("The overlay"), "{}", err);
+        assert!(err.contains("The overlay"), "{err}");
         fs::write(&file, "")?;
         c.validate()?;
 
         c.dockerfile = Some(c.root().to_path_buf());
         let err = c.validate().err().context("expected error")?.to_string();
-        assert!(err.contains("The Dockerfile"), "{}", err);
+        assert!(err.contains("The Dockerfile"), "{err}");
         Ok(())
     }
 
@@ -2125,7 +2130,7 @@ root = "root"
         assert!(removed.contains(&"KUBERNIX_ROOT".into()));
         assert!(removed.contains(&"KUBERNIX_NO_SHELL".into()));
         assert!(removed.contains(&"KUBERNIX_NRI".into()));
-        assert_eq!(removed.len(), 15, "{:?}", removed);
+        assert_eq!(removed.len(), 15, "{removed:?}");
     }
 
     #[test]
@@ -2185,8 +2190,8 @@ root = "root"
                 .err()
                 .context("expected error")?
                 .to_string();
-            assert!(err.contains(&format!("The {} setting", name)), "{}", err);
-            assert!(err.contains("remove the run directory"), "{}", err);
+            assert!(err.contains(&format!("The {name} setting")), "{err}");
+            assert!(err.contains("remove the run directory"), "{err}");
         }
         Ok(())
     }
@@ -2248,7 +2253,7 @@ root = "root"
         let mut c = test_config()?;
         c.set_rootless(false);
         let err = c.merge(stored.clone()).unwrap_err().to_string();
-        assert!(err.contains("belongs to a rootless cluster"), "{}", err);
+        assert!(err.contains("belongs to a rootless cluster"), "{err}");
 
         // Configurations of older versions do not contain the mode
         stored.rootless = None;
@@ -2262,11 +2267,11 @@ root = "root"
         let mut c = test_config()?;
         c.set_rootless(true);
         let err = c.merge(stored.clone()).unwrap_err().to_string();
-        assert!(err.contains("belongs to a root cluster"), "{}", err);
+        assert!(err.contains("belongs to a root cluster"), "{err}");
 
         c.subcommand = Some(SubCommand::Shell { command: vec![] });
         let err = c.merge(stored.clone()).unwrap_err().to_string();
-        assert!(err.contains("runs as root, use 'sudo -E env"), "{}", err);
+        assert!(err.contains("runs as root, use 'sudo -E env"), "{err}");
 
         // Stop and status work on the root cluster, for example to report
         // that it is stopped
@@ -2286,7 +2291,7 @@ root = "root"
         stored.set_rootless(true);
         c.set_rootless(false);
         let err = c.merge(stored.clone()).unwrap_err().to_string();
-        assert!(err.contains("belongs to a rootless cluster"), "{}", err);
+        assert!(err.contains("belongs to a rootless cluster"), "{err}");
         Ok(())
     }
 

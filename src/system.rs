@@ -104,10 +104,10 @@ impl System {
                 if (path.exists() || path.is_symlink())
                     && let Err(e) = fs::remove_dir_all(&path)
                 {
-                    warn!("Unable to remove '{}': {}", dir, e);
+                    warn!("Unable to remove '{dir}': {e}");
                 }
                 fs::create_dir_all(&path)
-                    .with_context(|| format!("Unable to create rootless directory '{}'", dir))?;
+                    .with_context(|| format!("Unable to create rootless directory '{dir}'"))?;
             }
             if config.multi_node() {
                 Self::isolate_device_plugins_dir(&config.root().join("kubelet"))?;
@@ -147,10 +147,7 @@ impl System {
                      see `kubernix status --root <dir>`"
                 ),
                 Err(e) => {
-                    warn!(
-                        "{:#}, the sysctls and kube-proxy rules will not be restored",
-                        e
-                    );
+                    warn!("{e:#}, the sysctls and kube-proxy rules will not be restored");
                     None
                 }
             };
@@ -176,7 +173,7 @@ impl System {
         let hosts_file = Self::hosts();
         let hosts_tag = Self::hosts_tag(config.root());
         if let Err(e) = Self::remove_hosts_entries(&hosts_file, &hosts_tag) {
-            debug!("Unable to remove stale hosts entries: {:#}", e);
+            debug!("Unable to remove stale hosts entries: {e:#}");
         }
 
         let hosts = if config.multi_node() {
@@ -189,7 +186,7 @@ impl System {
                 .collect::<Vec<_>>();
             match Self::add_hosts_entries(&hosts_file, &hosts_tag, &entries) {
                 Err(e) => {
-                    warn!("{:#}, the node names do not resolve on the host", e);
+                    warn!("{e:#}, the node names do not resolve on the host");
                     None
                 }
                 _ => Some(hosts_file),
@@ -212,15 +209,12 @@ impl System {
     /// This function is intentionally side-effect-free (no logging)
     /// because it may be called before the logger is initialized.
     pub(crate) fn in_user_namespace() -> bool {
-        read_to_string("/proc/self/uid_map")
-            .map(|s| {
-                s.lines().any(|line| {
-                    let mut fields = line.split_whitespace();
-                    fields.next() == Some("0")
-                        && fields.next().is_some_and(|host_uid| host_uid != "0")
-                })
+        read_to_string("/proc/self/uid_map").is_ok_and(|s| {
+            s.lines().any(|line| {
+                let mut fields = line.split_whitespace();
+                fields.next() == Some("0") && fields.next().is_some_and(|host_uid| host_uid != "0")
             })
-            .unwrap_or(false)
+        })
     }
 
     /// Returns true if the process is running inside a container
@@ -249,10 +243,7 @@ impl System {
             if let Some(hosts) = hosts
                 && let Err(e) = Self::remove_hosts_entries(&hosts, &tag)
             {
-                warn!(
-                    "Unable to restore hosts file, may need manual cleanup: {:#}",
-                    e
-                );
+                warn!("Unable to restore hosts file, may need manual cleanup: {e:#}");
             }
         }
     }
@@ -263,10 +254,7 @@ impl System {
         if let Some(hosts) = self.hosts.take()
             && let Err(e) = Self::remove_hosts_entries(&hosts, &self.hosts_tag)
         {
-            warn!(
-                "Unable to restore hosts file, may need manual cleanup: {:#}",
-                e
-            );
+            warn!("Unable to restore hosts file, may need manual cleanup: {e:#}");
         }
         if let Some(mut state) = self.host_state.take() {
             state.release(Proxy::cleanup_rules);
@@ -282,7 +270,7 @@ impl System {
             .fold(0x811c_9dc5_u32, |hash, byte| {
                 (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
             });
-        format!("{:08x}", hash)
+        format!("{hash:08x}")
     }
 
     /// Comment which marks the hosts file lines added for the run root.
@@ -299,7 +287,7 @@ impl System {
             content.push('\n');
         }
         for entry in entries {
-            content.push_str(&format!("{} {}\n", entry, tag));
+            content.push_str(&format!("{entry} {tag}\n"));
         }
         fs::write(path, content)
             .with_context(|| format!("Unable to write hosts file '{}'", path.display()))
@@ -349,46 +337,37 @@ impl System {
     {
         path.and_then(|paths| {
             split_paths(paths)
-                .filter_map(|dir| {
-                    let full_path = dir.join(&name);
-                    if full_path.is_file() {
-                        Some(full_path)
-                    } else {
-                        None
-                    }
-                })
-                .next()
+                .map(|dir| dir.join(&name))
+                .find(|full_path| full_path.is_file())
         })
-        .with_context(|| format!("Unable to find executable '{}' in $PATH", name))
+        .with_context(|| format!("Unable to find executable '{name}' in $PATH"))
     }
 
     /// Return the full path to the default system shell
     pub fn shell() -> Result<String> {
         let shell = var("SHELL").unwrap_or_else(|_| "sh".into());
         Ok(Self::find_executable(&shell)
-            .with_context(|| format!("Unable to find system shell '{}'", shell))?
+            .with_context(|| format!("Unable to find system shell '{shell}'"))?
             .display()
             .to_string())
     }
 
     /// Check if a kernel module is already loaded
     fn module_loaded(module: &str) -> bool {
-        read_to_string(PathBuf::from("/proc/modules"))
-            .map(|content| {
-                content
-                    .lines()
-                    .any(|l| l.split_whitespace().next() == Some(module))
-            })
-            .unwrap_or(false)
+        read_to_string(PathBuf::from("/proc/modules")).is_ok_and(|content| {
+            content
+                .lines()
+                .any(|l| l.split_whitespace().next() == Some(module))
+        })
     }
 
     /// Load a single kernel module via 'modprobe', skipping if already loaded
     fn modprobe(module: &str) -> Result<()> {
         if Self::module_loaded(module) {
-            debug!("Kernel module '{}' already loaded, skipping", module);
+            debug!("Kernel module '{module}' already loaded, skipping");
             return Ok(());
         }
-        debug!("Loading kernel module '{}'", module);
+        debug!("Loading kernel module '{module}'");
         let output = process::command("modprobe").arg(module).output()?;
         if !output.status.success() {
             bail!(
@@ -423,7 +402,7 @@ impl System {
         }
         for sysctl in sysctls {
             match Self::sysctl_enable(sysctl) {
-                Err(e) if rootless => warn!("{:#}", e),
+                Err(e) if rootless => warn!("{e:#}"),
                 result => result?,
             }
         }
@@ -433,12 +412,12 @@ impl System {
     /// Enable a single sysctl by setting it to '1', skipping if already set
     fn sysctl_enable(key: &str) -> Result<()> {
         if Self::sysctl_enabled(key) {
-            debug!("Sysctl '{}' already enabled, skipping", key);
+            debug!("Sysctl '{key}' already enabled, skipping");
             return Ok(());
         }
-        debug!("Enabling sysctl '{}'", key);
+        debug!("Enabling sysctl '{key}'");
         hoststate::write_sysctl(Path::new(PROC_SYS), key, "1")
-            .with_context(|| format!("Unable to set sysctl '{}=1'", key))
+            .with_context(|| format!("Unable to set sysctl '{key}=1'"))
     }
 
     fn hosts() -> PathBuf {
@@ -498,11 +477,7 @@ mod tests {
         System::add_hosts_entries(file.path(), TAG_A, &entries())?;
         assert_eq!(
             read_to_string(file.path())?,
-            format!(
-                "{h}127.0.0.1 node-0 {t}\n127.0.0.1 node-1 {t}\n",
-                h = HOSTS,
-                t = TAG_A
-            )
+            format!("{HOSTS}127.0.0.1 node-0 {TAG_A}\n127.0.0.1 node-1 {TAG_A}\n")
         );
         System::remove_hosts_entries(file.path(), TAG_A)?;
         assert_eq!(read_to_string(file.path())?, HOSTS);
@@ -519,14 +494,14 @@ mod tests {
         System::remove_hosts_entries(file.path(), TAG_A)?;
         assert_eq!(
             read_to_string(file.path())?,
-            format!("{}10.0.0.1 added\n", HOSTS)
+            format!("{HOSTS}10.0.0.1 added\n")
         );
         Ok(())
     }
 
     #[test]
     fn hosts_entries_replace_stale() -> Result<()> {
-        let file = hosts_file(&format!("{}127.0.0.1 node-5 {}\n", HOSTS, TAG_A))?;
+        let file = hosts_file(&format!("{HOSTS}127.0.0.1 node-5 {TAG_A}\n"))?;
         System::add_hosts_entries(file.path(), TAG_A, &entries())?;
         System::add_hosts_entries(file.path(), TAG_A, &entries())?;
         let content = read_to_string(file.path())?;
@@ -553,7 +528,7 @@ mod tests {
         System::remove_hosts_entries(file.path(), TAG_A)?;
         assert_eq!(
             read_to_string(file.path())?,
-            format!("{}127.0.0.1 node-0 {}\n", HOSTS, TAG_B)
+            format!("{HOSTS}127.0.0.1 node-0 {TAG_B}\n")
         );
         System::remove_hosts_entries(file.path(), TAG_B)?;
         assert_eq!(read_to_string(file.path())?, HOSTS);
@@ -563,22 +538,19 @@ mod tests {
     #[test]
     fn hosts_entries_replace_untagged_duplicates() -> Result<()> {
         let file = hosts_file(&format!(
-            "{}127.0.0.1 node-0\n127.0.0.1 node-0 custom\n",
-            HOSTS
+            "{HOSTS}127.0.0.1 node-0\n127.0.0.1 node-0 custom\n"
         ))?;
         System::add_hosts_entries(file.path(), TAG_A, &entries())?;
         assert_eq!(
             read_to_string(file.path())?,
             format!(
-                "{h}127.0.0.1 node-0 custom\n127.0.0.1 node-0 {t}\n127.0.0.1 node-1 {t}\n",
-                h = HOSTS,
-                t = TAG_A
+                "{HOSTS}127.0.0.1 node-0 custom\n127.0.0.1 node-0 {TAG_A}\n127.0.0.1 node-1 {TAG_A}\n"
             )
         );
         System::remove_hosts_entries(file.path(), TAG_A)?;
         assert_eq!(
             read_to_string(file.path())?,
-            format!("{}127.0.0.1 node-0 custom\n", HOSTS)
+            format!("{HOSTS}127.0.0.1 node-0 custom\n")
         );
         Ok(())
     }
@@ -589,7 +561,7 @@ mod tests {
         System::add_hosts_entries(file.path(), TAG_A, &entries()[..1])?;
         assert_eq!(
             read_to_string(file.path())?,
-            format!("127.0.0.1 localhost\n127.0.0.1 node-0 {}\n", TAG_A)
+            format!("127.0.0.1 localhost\n127.0.0.1 node-0 {TAG_A}\n")
         );
         Ok(())
     }

@@ -126,17 +126,13 @@ mod tests {
         assert_eq!(args.len(), 8);
         let ca = pki.ca().cert().display().to_string();
         let kubelet_ca = pki.kubelet_ca().key().display().to_string();
+        assert!(args.contains(&format!("--cluster-signing-kubelet-client-cert-file={ca}")));
         assert!(args.contains(&format!(
-            "--cluster-signing-kubelet-client-cert-file={}",
-            ca
-        )));
-        assert!(args.contains(&format!(
-            "--cluster-signing-kubelet-serving-key-file={}",
-            kubelet_ca
+            "--cluster-signing-kubelet-serving-key-file={kubelet_ca}"
         )));
         assert_eq!(
             args.iter()
-                .filter(|a| a.ends_with(&format!("={}", ca)))
+                .filter(|a| a.ends_with(&format!("={ca}")))
                 .count(),
             3
         );
