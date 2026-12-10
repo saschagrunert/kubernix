@@ -792,7 +792,11 @@ impl Kubernix {
         } else {
             if bootstrap {
                 config.validate()?;
+                // Before creating the run directory, and again for the
+                // path it resolves to
+                Config::check_root_chars(&std::path::absolute(config.root())?)?;
                 config.canonicalize_root()?;
+                Config::check_root_chars(config.root())?;
             }
             ConfigFile::Missing
         };

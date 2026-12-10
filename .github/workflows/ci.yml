@@ -548,7 +548,7 @@ jobs:
           root=$PWD/kubernix-run
           if [ "$LONG_ROOT" = true ]; then
             # The kubelet sockets below <root>/kubelet/test/run fit into the
-            # 107 bytes of unix socket paths up to a root of 66 bytes.
+            # 107 bytes of unix socket paths up to a root of 65 bytes.
             root=$(printf '%s/long-root-%s' "$PWD" "$(printf 'x%.0s' $(seq 64))" | cut -c1-64)
           fi
           echo "Using the run root $root"
