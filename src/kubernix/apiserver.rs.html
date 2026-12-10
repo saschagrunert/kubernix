@@ -66,7 +66,7 @@
 <a href=#66 id=66 data-nosnippet>66</a>        // Network::advertise_address.
 <a href=#67 id=67 data-nosnippet>67</a>        </span><span class="kw">let </span>advertise = network
 <a href=#68 id=68 data-nosnippet>68</a>            .advertise_address()<span class="question-mark">?
-<a href=#69 id=69 data-nosnippet>69</a>            </span>.map(|ip| <span class="macro">format!</span>(<span class="string">"--advertise-address={}"</span>, ip));
+<a href=#69 id=69 data-nosnippet>69</a>            </span>.map(|ip| <span class="macro">format!</span>(<span class="string">"--advertise-address={ip}"</span>));
 <a href=#70 id=70 data-nosnippet>70</a>        <span class="kw">let </span>args: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str] = <span class="kw-2">&amp;</span>[
 <a href=#71 id=71 data-nosnippet>71</a>            <span class="comment">// Like kubeadm and kind, workloads like node agents need it.
 <a href=#72 id=72 data-nosnippet>72</a>            </span><span class="string">"--allow-privileged=true"</span>,
@@ -209,7 +209,7 @@
 <a href=#209 id=209 data-nosnippet>209</a>        <span class="macro">assert_eq!</span>(strings(<span class="kw-2">&amp;</span>rule[<span class="string">"verbs"</span>]), [<span class="string">"*"</span>]);
 <a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">let </span>resources = strings(<span class="kw-2">&amp;</span>rule[<span class="string">"resources"</span>]);
 <a href=#211 id=211 data-nosnippet>211</a>        <span class="kw">for </span>resource <span class="kw">in </span>[<span class="string">"nodes/proxy"</span>, <span class="string">"nodes/stats"</span>, <span class="string">"nodes/log"</span>, <span class="string">"nodes/metrics"</span>] {
-<a href=#212 id=212 data-nosnippet>212</a>            <span class="macro">assert!</span>(resources.iter().any(|r| r == resource), <span class="string">"{}"</span>, resource);
+<a href=#212 id=212 data-nosnippet>212</a>            <span class="macro">assert!</span>(resources.iter().any(|r| r == resource), <span class="string">"{resource}"</span>);
 <a href=#213 id=213 data-nosnippet>213</a>        }
 <a href=#214 id=214 data-nosnippet>214</a>
 <a href=#215 id=215 data-nosnippet>215</a>        <span class="comment">// The user of the kubelet client certificate of the API server

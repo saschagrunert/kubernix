@@ -63,14 +63,14 @@
 <a href=#63 id=63 data-nosnippet>63</a>            <span class="self">Self</span>::write(
 <a href=#64 id=64 data-nosnippet>64</a>                format,
 <a href=#65 id=65 data-nosnippet>65</a>                <span class="kw-2">&amp;</span>Record::builder()
-<a href=#66 id=66 data-nosnippet>66</a>                    .args(<span class="macro">format_args!</span>(<span class="string">"{}"</span>, line))
+<a href=#66 id=66 data-nosnippet>66</a>                    .args(<span class="macro">format_args!</span>(<span class="string">"{line}"</span>))
 <a href=#67 id=67 data-nosnippet>67</a>                    .level(Level::Error)
 <a href=#68 id=68 data-nosnippet>68</a>                    .target(<span class="macro">module_path!</span>())
 <a href=#69 id=69 data-nosnippet>69</a>                    .build(),
-<a href=#70 id=70 data-nosnippet>70</a>            )
+<a href=#70 id=70 data-nosnippet>70</a>            );
 <a href=#71 id=71 data-nosnippet>71</a>        };
 <a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">match </span><span class="self">Self</span>::settings().map(|s| s.format) {
-<a href=#73 id=73 data-nosnippet>73</a>            <span class="prelude-val">Some</span>(LogFormat::Json) =&gt; write(LogFormat::Json, <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{:#}"</span>, error)),
+<a href=#73 id=73 data-nosnippet>73</a>            <span class="prelude-val">Some</span>(LogFormat::Json) =&gt; write(LogFormat::Json, <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{error:#}"</span>)),
 <a href=#74 id=74 data-nosnippet>74</a>            <span class="prelude-val">Some</span>(LogFormat::Text) =&gt; {
 <a href=#75 id=75 data-nosnippet>75</a>                <span class="kw">for </span>line <span class="kw">in </span><span class="self">Self</span>::error_lines(error) {
 <a href=#76 id=76 data-nosnippet>76</a>                    write(LogFormat::Text, <span class="kw-2">&amp;</span>line);
@@ -78,7 +78,7 @@
 <a href=#78 id=78 data-nosnippet>78</a>            }
 <a href=#79 id=79 data-nosnippet>79</a>            <span class="prelude-val">None </span>=&gt; {
 <a href=#80 id=80 data-nosnippet>80</a>                <span class="kw">for </span>line <span class="kw">in </span><span class="self">Self</span>::error_lines(error) {
-<a href=#81 id=81 data-nosnippet>81</a>                    <span class="macro">writeln!</span>(stderr(), <span class="string">"[ERROR] {}"</span>, line).ok();
+<a href=#81 id=81 data-nosnippet>81</a>                    <span class="macro">writeln!</span>(stderr(), <span class="string">"[ERROR] {line}"</span>).ok();
 <a href=#82 id=82 data-nosnippet>82</a>                }
 <a href=#83 id=83 data-nosnippet>83</a>            }
 <a href=#84 id=84 data-nosnippet>84</a>        }
@@ -91,7 +91,7 @@
 <a href=#91 id=91 data-nosnippet>91</a>            .enumerate()
 <a href=#92 id=92 data-nosnippet>92</a>            .map(|(i, cause)| <span class="kw">match </span>i {
 <a href=#93 id=93 data-nosnippet>93</a>                <span class="number">0 </span>=&gt; cause.to_string(),
-<a href=#94 id=94 data-nosnippet>94</a>                i =&gt; <span class="macro">format!</span>(<span class="string">"  {}: {}"</span>, i, cause),
+<a href=#94 id=94 data-nosnippet>94</a>                i =&gt; <span class="macro">format!</span>(<span class="string">"  {i}: {cause}"</span>),
 <a href=#95 id=95 data-nosnippet>95</a>            })
 <a href=#96 id=96 data-nosnippet>96</a>            .collect()
 <a href=#97 id=97 data-nosnippet>97</a>    }
@@ -165,10 +165,10 @@
 <a href=#165 id=165 data-nosnippet>165</a>                <span class="kw">if </span>level == Level::Info {
 <a href=#166 id=166 data-nosnippet>166</a>                    pb.inc(<span class="number">1</span>);
 <a href=#167 id=167 data-nosnippet>167</a>                }
-<a href=#168 id=168 data-nosnippet>168</a>                <span class="macro">writeln!</span>(stderr(), <span class="string">"{}"</span>, msg).ok();
+<a href=#168 id=168 data-nosnippet>168</a>                <span class="macro">writeln!</span>(stderr(), <span class="string">"{msg}"</span>).ok();
 <a href=#169 id=169 data-nosnippet>169</a>            }
 <a href=#170 id=170 data-nosnippet>170</a>        } <span class="kw">else </span>{
-<a href=#171 id=171 data-nosnippet>171</a>            <span class="macro">writeln!</span>(stderr(), <span class="string">"{}"</span>, msg).ok();
+<a href=#171 id=171 data-nosnippet>171</a>            <span class="macro">writeln!</span>(stderr(), <span class="string">"{msg}"</span>).ok();
 <a href=#172 id=172 data-nosnippet>172</a>        }
 <a href=#173 id=173 data-nosnippet>173</a>    }
 <a href=#174 id=174 data-nosnippet>174</a>}

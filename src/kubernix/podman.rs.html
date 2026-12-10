@@ -123,7 +123,7 @@
 <a href=#123 id=123 data-nosnippet>123</a>            log_level.to_string()
 <a href=#124 id=124 data-nosnippet>124</a>        };
 <a href=#125 id=125 data-nosnippet>125</a>        <span class="kw">let </span><span class="kw-2">mut </span>args = <span class="macro">vec!</span>[
-<a href=#126 id=126 data-nosnippet>126</a>            <span class="macro">format!</span>(<span class="string">"--log-level={}"</span>, log_level),
+<a href=#126 id=126 data-nosnippet>126</a>            <span class="macro">format!</span>(<span class="string">"--log-level={log_level}"</span>),
 <a href=#127 id=127 data-nosnippet>127</a>            <span class="macro">format!</span>(<span class="string">"--runtime={}"</span>, crun.display()),
 <a href=#128 id=128 data-nosnippet>128</a>            <span class="string">"--cgroup-manager=cgroupfs"</span>.into(),
 <a href=#129 id=129 data-nosnippet>129</a>            <span class="string">"--events-backend=none"</span>.into(),
@@ -165,7 +165,7 @@
 <a href=#165 id=165 data-nosnippet>165</a>            </span><span class="kw">for _ in </span><span class="number">0</span>..<span class="number">50 </span>{
 <a href=#166 id=166 data-nosnippet>166</a>                <span class="kw">match </span>std::process::Command::new(<span class="kw-2">&amp;</span>file).output() {
 <a href=#167 id=167 data-nosnippet>167</a>                    <span class="prelude-val">Err</span>(e) <span class="kw">if </span>e.raw_os_error() == <span class="prelude-val">Some</span>(nix::libc::ETXTBSY) =&gt; {
-<a href=#168 id=168 data-nosnippet>168</a>                        std::thread::sleep(std::time::Duration::from_millis(<span class="number">20</span>))
+<a href=#168 id=168 data-nosnippet>168</a>                        std::thread::sleep(std::time::Duration::from_millis(<span class="number">20</span>));
 <a href=#169 id=169 data-nosnippet>169</a>                    }
 <a href=#170 id=170 data-nosnippet>170</a>                    result =&gt; {
 <a href=#171 id=171 data-nosnippet>171</a>                        result<span class="question-mark">?</span>;

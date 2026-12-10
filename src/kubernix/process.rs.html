@@ -177,7 +177,7 @@
 <a href=#177 id=177 data-nosnippet>177</a>                .and_then(|content| write_unsynced(<span class="kw-2">&amp;</span><span class="self">self</span>.file, <span class="kw-2">&amp;</span>content))
 <a href=#178 id=178 data-nosnippet>178</a>        };
 <a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(e) = result {
-<a href=#180 id=180 data-nosnippet>180</a>            <span class="macro">debug!</span>(<span class="string">"Unable to save process groups: {:#}"</span>, e);
+<a href=#180 id=180 data-nosnippet>180</a>            <span class="macro">debug!</span>(<span class="string">"Unable to save process groups: {e:#}"</span>);
 <a href=#181 id=181 data-nosnippet>181</a>        }
 <a href=#182 id=182 data-nosnippet>182</a>    }
 <a href=#183 id=183 data-nosnippet>183</a>}
@@ -263,7 +263,7 @@
 <a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">let </span>deadline = Instant::now() + KILL_TIMEOUT;
 <a href=#264 id=264 data-nosnippet>264</a>            <span class="kw">for </span>(pid, start) <span class="kw">in </span>killed {
 <a href=#265 id=265 data-nosnippet>265</a>                <span class="kw">if </span>!wait_group_exit(pid, start, deadline) {
-<a href=#266 id=266 data-nosnippet>266</a>                    <span class="macro">warn!</span>(<span class="string">"Leftover process group {} did not exit after SIGKILL"</span>, pid);
+<a href=#266 id=266 data-nosnippet>266</a>                    <span class="macro">warn!</span>(<span class="string">"Leftover process group {pid} did not exit after SIGKILL"</span>);
 <a href=#267 id=267 data-nosnippet>267</a>                }
 <a href=#268 id=268 data-nosnippet>268</a>            }
 <a href=#269 id=269 data-nosnippet>269</a>        }
@@ -314,10 +314,10 @@
 <a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">let </span><span class="kw-2">mut </span>killed = <span class="macro">vec!</span>[];
 <a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">for </span>(pid, start) <span class="kw">in </span>groups {
 <a href=#316 id=316 data-nosnippet>316</a>        <span class="kw">if </span>reused(<span class="kw-2">*</span>pid, <span class="kw-2">*</span>start) {
-<a href=#317 id=317 data-nosnippet>317</a>            <span class="macro">debug!</span>(<span class="string">"Skipping process group {}, its PID got reused"</span>, pid);
+<a href=#317 id=317 data-nosnippet>317</a>            <span class="macro">debug!</span>(<span class="string">"Skipping process group {pid}, its PID got reused"</span>);
 <a href=#318 id=318 data-nosnippet>318</a>            <span class="kw">continue</span>;
 <a href=#319 id=319 data-nosnippet>319</a>        }
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="macro">debug!</span>(<span class="string">"Killing process group {}"</span>, pid);
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="macro">debug!</span>(<span class="string">"Killing process group {pid}"</span>);
 <a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">if </span>kill(Pid::from_raw(-pid), Signal::SIGKILL).is_ok() {
 <a href=#322 id=322 data-nosnippet>322</a>            killed.push((<span class="kw-2">*</span>pid, <span class="kw-2">*</span>start));
 <a href=#323 id=323 data-nosnippet>323</a>        }
@@ -466,7 +466,7 @@
 <a href=#466 id=466 data-nosnippet>466</a>    entries
 <a href=#467 id=467 data-nosnippet>467</a>        .flatten()
 <a href=#468 id=468 data-nosnippet>468</a>        .filter_map(|e| e.file_name().to_str()<span class="question-mark">?</span>.parse::&lt;i32&gt;().ok())
-<a href=#469 id=469 data-nosnippet>469</a>        .filter(|pid| fs::read(<span class="macro">format!</span>(<span class="string">"/proc/{}/cmdline"</span>, pid)).is_ok_and(|c| predicate(<span class="kw-2">&amp;</span>c)))
+<a href=#469 id=469 data-nosnippet>469</a>        .filter(|pid| fs::read(<span class="macro">format!</span>(<span class="string">"/proc/{pid}/cmdline"</span>)).is_ok_and(|c| predicate(<span class="kw-2">&amp;</span>c)))
 <a href=#470 id=470 data-nosnippet>470</a>        .filter_map(|pid| <span class="prelude-val">Some</span>((pid, ProcStat::read(pid)<span class="question-mark">?</span>.start_time)))
 <a href=#471 id=471 data-nosnippet>471</a>        .collect()
 <a href=#472 id=472 data-nosnippet>472</a>}
@@ -542,7 +542,7 @@
 <a href=#542 id=542 data-nosnippet>542</a><span class="kw">impl </span>ProcStat {
 <a href=#543 id=543 data-nosnippet>543</a>    <span class="doccomment">/// Read the stat of the process, if it exists.
 <a href=#544 id=544 data-nosnippet>544</a>    </span><span class="kw">pub fn </span>read(pid: i32) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="self">Self</span>&gt; {
-<a href=#545 id=545 data-nosnippet>545</a>        <span class="self">Self</span>::parse(<span class="kw-2">&amp;</span>fs::read_to_string(<span class="macro">format!</span>(<span class="string">"/proc/{}/stat"</span>, pid)).ok()<span class="question-mark">?</span>)
+<a href=#545 id=545 data-nosnippet>545</a>        <span class="self">Self</span>::parse(<span class="kw-2">&amp;</span>fs::read_to_string(<span class="macro">format!</span>(<span class="string">"/proc/{pid}/stat"</span>)).ok()<span class="question-mark">?</span>)
 <a href=#546 id=546 data-nosnippet>546</a>    }
 <a href=#547 id=547 data-nosnippet>547</a>
 <a href=#548 id=548 data-nosnippet>548</a>    <span class="doccomment">/// Parse the content of `/proc/&lt;pid&gt;/stat`. The command name may
@@ -652,7 +652,7 @@
 <a href=#652 id=652 data-nosnippet>652</a>        </span><span class="kw">if </span>command.is_empty() {
 <a href=#653 id=653 data-nosnippet>653</a>            <span class="macro">bail!</span>(<span class="string">"No valid command provided"</span>)
 <a href=#654 id=654 data-nosnippet>654</a>        }
-<a href=#655 id=655 data-nosnippet>655</a>        <span class="macro">info!</span>(<span class="string">"Starting {}"</span>, identifier);
+<a href=#655 id=655 data-nosnippet>655</a>        <span class="macro">info!</span>(<span class="string">"Starting {identifier}"</span>);
 <a href=#656 id=656 data-nosnippet>656</a>
 <a href=#657 id=657 data-nosnippet>657</a>        <span class="comment">// Write the executed command into the dir
 <a href=#658 id=658 data-nosnippet>658</a>        </span>create_dir_all(dir).context(<span class="string">"Unable to create process directory"</span>)<span class="question-mark">?</span>;
@@ -702,11 +702,11 @@
 <a href=#702 id=702 data-nosnippet>702</a>        }
 <a href=#703 id=703 data-nosnippet>703</a>        <span class="kw">let </span><span class="kw-2">mut </span>child = cmd
 <a href=#704 id=704 data-nosnippet>704</a>            .spawn()
-<a href=#705 id=705 data-nosnippet>705</a>            .with_context(|| <span class="macro">format!</span>(<span class="string">"Unable to start process '{}' ({})"</span>, identifier, command))<span class="question-mark">?</span>;
+<a href=#705 id=705 data-nosnippet>705</a>            .with_context(|| <span class="macro">format!</span>(<span class="string">"Unable to start process '{identifier}' ({command})"</span>))<span class="question-mark">?</span>;
 <a href=#706 id=706 data-nosnippet>706</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(pid) = i32::try_from(child.id()) <span class="kw">else </span>{
 <a href=#707 id=707 data-nosnippet>707</a>            <span class="kw">let _ </span>= child.kill();
 <a href=#708 id=708 data-nosnippet>708</a>            <span class="kw">let _ </span>= child.wait();
-<a href=#709 id=709 data-nosnippet>709</a>            <span class="macro">bail!</span>(<span class="string">"PID of process '{}' exceeds i32 range"</span>, identifier)
+<a href=#709 id=709 data-nosnippet>709</a>            <span class="macro">bail!</span>(<span class="string">"PID of process '{identifier}' exceeds i32 range"</span>)
 <a href=#710 id=710 data-nosnippet>710</a>        };
 <a href=#711 id=711 data-nosnippet>711</a>        <span class="comment">// The child is not reaped before the watcher waits for it, so its
 <a href=#712 id=712 data-nosnippet>712</a>        // stat is the one of the started process
@@ -724,15 +724,15 @@
 <a href=#724 id=724 data-nosnippet>724</a>            </span><span class="kw">let </span>status = child.wait();
 <a href=#725 id=725 data-nosnippet>725</a>
 <a href=#726 id=726 data-nosnippet>726</a>            <span class="kw">if </span>watch_flags.stopping.load(Ordering::SeqCst) {
-<a href=#727 id=727 data-nosnippet>727</a>                <span class="macro">info!</span>(<span class="string">"{} stopped"</span>, n);
+<a href=#727 id=727 data-nosnippet>727</a>                <span class="macro">info!</span>(<span class="string">"{n} stopped"</span>);
 <a href=#728 id=728 data-nosnippet>728</a>            } <span class="kw">else </span>{
-<a href=#729 id=729 data-nosnippet>729</a>                <span class="macro">error!</span>(<span class="string">"{} ({}) died unexpectedly"</span>, n, c);
+<a href=#729 id=729 data-nosnippet>729</a>                <span class="macro">error!</span>(<span class="string">"{n} ({c}) died unexpectedly"</span>);
 <a href=#730 id=730 data-nosnippet>730</a>                <span class="self">Self</span>::dump_log_tail(<span class="kw-2">&amp;</span>lf, <span class="kw-2">&amp;</span>n);
 <a href=#731 id=731 data-nosnippet>731</a>                watch_flags.died.store(<span class="bool-val">true</span>, Ordering::SeqCst);
 <a href=#732 id=732 data-nosnippet>732</a>            }
 <a href=#733 id=733 data-nosnippet>733</a>            <span class="kw">match </span>status {
-<a href=#734 id=734 data-nosnippet>734</a>                <span class="prelude-val">Ok</span>(status) =&gt; <span class="macro">debug!</span>(<span class="string">"{} ({}) {}"</span>, n, c, status),
-<a href=#735 id=735 data-nosnippet>735</a>                <span class="prelude-val">Err</span>(e) =&gt; <span class="macro">debug!</span>(<span class="string">"Unable to wait for {} ({}): {}"</span>, n, c, e),
+<a href=#734 id=734 data-nosnippet>734</a>                <span class="prelude-val">Ok</span>(status) =&gt; <span class="macro">debug!</span>(<span class="string">"{n} ({c}) {status}"</span>),
+<a href=#735 id=735 data-nosnippet>735</a>                <span class="prelude-val">Err</span>(e) =&gt; <span class="macro">debug!</span>(<span class="string">"Unable to wait for {n} ({c}): {e}"</span>),
 <a href=#736 id=736 data-nosnippet>736</a>            }
 <a href=#737 id=737 data-nosnippet>737</a>        });
 <a href=#738 id=738 data-nosnippet>738</a>
@@ -859,9 +859,9 @@
 <a href=#859 id=859 data-nosnippet>859</a>        <span class="kw">if let </span><span class="prelude-val">Ok</span>(content) = fs::read_to_string(log_file) {
 <a href=#860 id=860 data-nosnippet>860</a>            <span class="kw">let </span>lines: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = content.lines().collect();
 <a href=#861 id=861 data-nosnippet>861</a>            <span class="kw">let </span>start = lines.len().saturating_sub(<span class="number">20</span>);
-<a href=#862 id=862 data-nosnippet>862</a>            <span class="macro">error!</span>(<span class="string">"Last log lines of {}:"</span>, name);
+<a href=#862 id=862 data-nosnippet>862</a>            <span class="macro">error!</span>(<span class="string">"Last log lines of {name}:"</span>);
 <a href=#863 id=863 data-nosnippet>863</a>            <span class="kw">for </span>line <span class="kw">in </span><span class="kw-2">&amp;</span>lines[start..] {
-<a href=#864 id=864 data-nosnippet>864</a>                <span class="macro">error!</span>(<span class="string">"  {}"</span>, line);
+<a href=#864 id=864 data-nosnippet>864</a>                <span class="macro">error!</span>(<span class="string">"  {line}"</span>);
 <a href=#865 id=865 data-nosnippet>865</a>            }
 <a href=#866 id=866 data-nosnippet>866</a>        }
 <a href=#867 id=867 data-nosnippet>867</a>    }
@@ -1083,7 +1083,7 @@
 <a href=#1083 id=1083 data-nosnippet>1083</a>        set_cancel(Arc::clone(<span class="kw-2">&amp;</span>flag));
 <a href=#1084 id=1084 data-nosnippet>1084</a>        <span class="kw">let </span>err = p.wait_ready(<span class="string">"never"</span>).unwrap_err();
 <a href=#1085 id=1085 data-nosnippet>1085</a>        flag.store(<span class="bool-val">false</span>, Ordering::SeqCst);
-<a href=#1086 id=1086 data-nosnippet>1086</a>        <span class="macro">assert!</span>(err.is::&lt;Canceled&gt;(), <span class="string">"{:#}"</span>, err);
+<a href=#1086 id=1086 data-nosnippet>1086</a>        <span class="macro">assert!</span>(err.is::&lt;Canceled&gt;(), <span class="string">"{err:#}"</span>);
 <a href=#1087 id=1087 data-nosnippet>1087</a>        p.stop()<span class="question-mark">?</span>;
 <a href=#1088 id=1088 data-nosnippet>1088</a>        <span class="prelude-val">Ok</span>(())
 <a href=#1089 id=1089 data-nosnippet>1089</a>    }
@@ -1269,7 +1269,7 @@
 <a href=#1269 id=1269 data-nosnippet>1269</a>            start.elapsed() &gt; Duration::from_millis(<span class="number">200</span>)
 <a href=#1270 id=1270 data-nosnippet>1270</a>        })
 <a href=#1271 id=1271 data-nosnippet>1271</a>        .unwrap_err();
-<a href=#1272 id=1272 data-nosnippet>1272</a>        <span class="macro">assert!</span>(err.is::&lt;Canceled&gt;(), <span class="string">"{:#}"</span>, err);
+<a href=#1272 id=1272 data-nosnippet>1272</a>        <span class="macro">assert!</span>(err.is::&lt;Canceled&gt;(), <span class="string">"{err:#}"</span>);
 <a href=#1273 id=1273 data-nosnippet>1273</a>        <span class="macro">assert!</span>(start.elapsed() &lt; Duration::from_secs(<span class="number">5</span>));
 <a href=#1274 id=1274 data-nosnippet>1274</a>    }
 <a href=#1275 id=1275 data-nosnippet>1275</a>
@@ -1285,138 +1285,139 @@
 <a href=#1285 id=1285 data-nosnippet>1285</a>        <span class="kw">let </span>pid = i32::try_from(child.id())<span class="question-mark">?</span>;
 <a href=#1286 id=1286 data-nosnippet>1286</a>        <span class="kw">let </span>found = find_processes(<span class="kw-2">&amp;</span>sh, <span class="kw-2">&amp;</span>marker);
 <a href=#1287 id=1287 data-nosnippet>1287</a>        <span class="macro">assert_eq!</span>(found.iter().map(|(p, <span class="kw">_</span>)| <span class="kw-2">*</span>p).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(), [pid]);
-<a href=#1288 id=1288 data-nosnippet>1288</a>        <span class="macro">assert!</span>(find_processes(Path::new(<span class="string">"/other"</span>), <span class="kw-2">&amp;</span>marker).is_empty());
-<a href=#1289 id=1289 data-nosnippet>1289</a>
-<a href=#1290 id=1290 data-nosnippet>1290</a>        signal_processes(<span class="kw-2">&amp;</span>found, Signal::SIGKILL);
-<a href=#1291 id=1291 data-nosnippet>1291</a>        kill(Pid::from_raw(-pid), Signal::SIGKILL).ok();
-<a href=#1292 id=1292 data-nosnippet>1292</a>        child.wait()<span class="question-mark">?</span>;
-<a href=#1293 id=1293 data-nosnippet>1293</a>        <span class="prelude-val">Ok</span>(())
-<a href=#1294 id=1294 data-nosnippet>1294</a>    }
-<a href=#1295 id=1295 data-nosnippet>1295</a>
-<a href=#1296 id=1296 data-nosnippet>1296</a>    <span class="attr">#[test]
-<a href=#1297 id=1297 data-nosnippet>1297</a>    </span><span class="kw">fn </span>cmdline_containing() {
-<a href=#1298 id=1298 data-nosnippet>1298</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root/crio/node-0/run\0"</span>;
-<a href=#1299 id=1299 data-nosnippet>1299</a>        <span class="kw">let </span>names = <span class="kw-2">&amp;</span>[<span class="string">"conmon"</span>, <span class="string">"conmonrs"</span>];
-<a href=#1300 id=1300 data-nosnippet>1300</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0"</span>));
-<a href=#1301 id=1301 data-nosnippet>1301</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0/"</span>));
-<a href=#1302 id=1302 data-nosnippet>1302</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0/run"</span>));
-<a href=#1303 id=1303 data-nosnippet>1303</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-1"</span>));
-<a href=#1304 id=1304 data-nosnippet>1304</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[<span class="string">"conmon"</span>], <span class="string">"/root/crio/node-0"</span>));
-<a href=#1305 id=1305 data-nosnippet>1305</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[], <span class="string">"/root/crio/node-0"</span>));
-<a href=#1306 id=1306 data-nosnippet>1306</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">""</span>));
-<a href=#1307 id=1307 data-nosnippet>1307</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">"/"</span>));
-<a href=#1308 id=1308 data-nosnippet>1308</a>        <span class="macro">assert!</span>(!cmdline_contains(<span class="string">b""</span>, names, <span class="string">"/root"</span>));
-<a href=#1309 id=1309 data-nosnippet>1309</a>
-<a href=#1310 id=1310 data-nosnippet>1310</a>        <span class="comment">// After a separator
-<a href=#1311 id=1311 data-nosnippet>1311</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/bin/containerd-shim-runc-v2\0-address=/r/containerd/node-1/c.sock\0"</span>;
-<a href=#1312 id=1312 data-nosnippet>1312</a>        <span class="kw">let </span>names = <span class="kw-2">&amp;</span>[<span class="string">"containerd-shim-runc-v2"</span>];
-<a href=#1313 id=1313 data-nosnippet>1313</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/r/containerd/node-1"</span>));
-<a href=#1314 id=1314 data-nosnippet>1314</a>
-<a href=#1315 id=1315 data-nosnippet>1315</a>        <span class="comment">// node-1 is not node-10
-<a href=#1316 id=1316 data-nosnippet>1316</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root/crio/node-10/run\0"</span>;
-<a href=#1317 id=1317 data-nosnippet>1317</a>        <span class="macro">assert!</span>(!cmdline_contains(
-<a href=#1318 id=1318 data-nosnippet>1318</a>            cmdline,
-<a href=#1319 id=1319 data-nosnippet>1319</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
-<a href=#1320 id=1320 data-nosnippet>1320</a>            <span class="string">"/root/crio/node-1"
-<a href=#1321 id=1321 data-nosnippet>1321</a>        </span>));
-<a href=#1322 id=1322 data-nosnippet>1322</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir=/root/crio/node-10\0"</span>;
-<a href=#1323 id=1323 data-nosnippet>1323</a>        <span class="macro">assert!</span>(!cmdline_contains(
-<a href=#1324 id=1324 data-nosnippet>1324</a>            cmdline,
-<a href=#1325 id=1325 data-nosnippet>1325</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
-<a href=#1326 id=1326 data-nosnippet>1326</a>            <span class="string">"/root/crio/node-1"
-<a href=#1327 id=1327 data-nosnippet>1327</a>        </span>));
-<a href=#1328 id=1328 data-nosnippet>1328</a>
-<a href=#1329 id=1329 data-nosnippet>1329</a>        <span class="comment">// A run directory which ends with this one, or starts with it
-<a href=#1330 id=1330 data-nosnippet>1330</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/other/root/crio/node-1/run\0"</span>;
-<a href=#1331 id=1331 data-nosnippet>1331</a>        <span class="macro">assert!</span>(!cmdline_contains(
-<a href=#1332 id=1332 data-nosnippet>1332</a>            cmdline,
-<a href=#1333 id=1333 data-nosnippet>1333</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
-<a href=#1334 id=1334 data-nosnippet>1334</a>            <span class="string">"/root/crio/node-1"
-<a href=#1335 id=1335 data-nosnippet>1335</a>        </span>));
-<a href=#1336 id=1336 data-nosnippet>1336</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root-2/crio/node-1/run\0"</span>;
-<a href=#1337 id=1337 data-nosnippet>1337</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>], <span class="string">"/root"</span>));
-<a href=#1338 id=1338 data-nosnippet>1338</a>    }
-<a href=#1339 id=1339 data-nosnippet>1339</a>
-<a href=#1340 id=1340 data-nosnippet>1340</a>    <span class="attr">#[test]
-<a href=#1341 id=1341 data-nosnippet>1341</a>    </span><span class="kw">fn </span>cmdline_matching() {
-<a href=#1342 id=1342 data-nosnippet>1342</a>        <span class="kw">let </span>exe = Path::new(<span class="string">"/bin/kubelet"</span>);
-<a href=#1343 id=1343 data-nosnippet>1343</a>        <span class="macro">assert!</span>(cmdline_matches(
-<a href=#1344 id=1344 data-nosnippet>1344</a>            <span class="string">b"/bin/kubelet\0--a\0--config=x\0"</span>,
-<a href=#1345 id=1345 data-nosnippet>1345</a>            exe,
-<a href=#1346 id=1346 data-nosnippet>1346</a>            <span class="string">"--config=x"
-<a href=#1347 id=1347 data-nosnippet>1347</a>        </span>));
-<a href=#1348 id=1348 data-nosnippet>1348</a>        <span class="macro">assert!</span>(!cmdline_matches(
-<a href=#1349 id=1349 data-nosnippet>1349</a>            <span class="string">b"/bin/kubelet\0--config=xy\0"</span>,
-<a href=#1350 id=1350 data-nosnippet>1350</a>            exe,
-<a href=#1351 id=1351 data-nosnippet>1351</a>            <span class="string">"--config=x"
-<a href=#1352 id=1352 data-nosnippet>1352</a>        </span>));
-<a href=#1353 id=1353 data-nosnippet>1353</a>        <span class="macro">assert!</span>(!cmdline_matches(
-<a href=#1354 id=1354 data-nosnippet>1354</a>            <span class="string">b"podman\0/bin/kubelet\0--config=x\0"</span>,
-<a href=#1355 id=1355 data-nosnippet>1355</a>            exe,
-<a href=#1356 id=1356 data-nosnippet>1356</a>            <span class="string">"--config=x"
-<a href=#1357 id=1357 data-nosnippet>1357</a>        </span>));
-<a href=#1358 id=1358 data-nosnippet>1358</a>        <span class="macro">assert!</span>(!cmdline_matches(<span class="string">b""</span>, exe, <span class="string">"--config=x"</span>));
-<a href=#1359 id=1359 data-nosnippet>1359</a>    }
-<a href=#1360 id=1360 data-nosnippet>1360</a>
-<a href=#1361 id=1361 data-nosnippet>1361</a>    <span class="attr">#[test]
-<a href=#1362 id=1362 data-nosnippet>1362</a>    </span><span class="kw">fn </span>proc_stat_parse() {
-<a href=#1363 id=1363 data-nosnippet>1363</a>        <span class="kw">let </span>stat = <span class="string">"42 (a) b (c)) S 1 42 42 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 12345 \
-<a href=#1364 id=1364 data-nosnippet>1364</a>                    8192 100 18446744073709551615"</span>;
-<a href=#1365 id=1365 data-nosnippet>1365</a>        <span class="macro">assert_eq!</span>(
-<a href=#1366 id=1366 data-nosnippet>1366</a>            ProcStat::parse(stat),
-<a href=#1367 id=1367 data-nosnippet>1367</a>            <span class="prelude-val">Some</span>(ProcStat {
-<a href=#1368 id=1368 data-nosnippet>1368</a>                state: <span class="string">'S'</span>,
-<a href=#1369 id=1369 data-nosnippet>1369</a>                ppid: <span class="number">1</span>,
-<a href=#1370 id=1370 data-nosnippet>1370</a>                start_time: <span class="number">12345
-<a href=#1371 id=1371 data-nosnippet>1371</a>            </span>})
-<a href=#1372 id=1372 data-nosnippet>1372</a>        );
-<a href=#1373 id=1373 data-nosnippet>1373</a>        <span class="macro">assert_eq!</span>(ProcStat::parse(<span class="string">"42 (a) Z"</span>), <span class="prelude-val">None</span>);
-<a href=#1374 id=1374 data-nosnippet>1374</a>        <span class="macro">assert_eq!</span>(ProcStat::parse(<span class="string">"garbage"</span>), <span class="prelude-val">None</span>);
-<a href=#1375 id=1375 data-nosnippet>1375</a>    }
-<a href=#1376 id=1376 data-nosnippet>1376</a>
-<a href=#1377 id=1377 data-nosnippet>1377</a>    <span class="attr">#[test]
-<a href=#1378 id=1378 data-nosnippet>1378</a>    </span><span class="kw">fn </span>proc_stat_alive() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#1379 id=1379 data-nosnippet>1379</a>        <span class="kw">let </span>pid = i32::try_from(std::process::id())<span class="question-mark">?</span>;
-<a href=#1380 id=1380 data-nosnippet>1380</a>        <span class="kw">let </span>start = ProcStat::read(pid).context(<span class="string">"no stat"</span>)<span class="question-mark">?</span>.start_time;
-<a href=#1381 id=1381 data-nosnippet>1381</a>        <span class="macro">assert!</span>(ProcStat::alive_since(pid, start));
-<a href=#1382 id=1382 data-nosnippet>1382</a>        <span class="comment">// A reused PID
-<a href=#1383 id=1383 data-nosnippet>1383</a>        </span><span class="macro">assert!</span>(!ProcStat::alive_since(pid, start + <span class="number">1</span>));
-<a href=#1384 id=1384 data-nosnippet>1384</a>        <span class="macro">assert!</span>(!ProcStat::alive_since(i32::MAX, start));
-<a href=#1385 id=1385 data-nosnippet>1385</a>        <span class="prelude-val">Ok</span>(())
-<a href=#1386 id=1386 data-nosnippet>1386</a>    }
-<a href=#1387 id=1387 data-nosnippet>1387</a>
-<a href=#1388 id=1388 data-nosnippet>1388</a>    <span class="attr">#[test]
-<a href=#1389 id=1389 data-nosnippet>1389</a>    </span><span class="kw">fn </span>proc_stat_is_ancestor() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#1390 id=1390 data-nosnippet>1390</a>        <span class="kw">let </span>pid = i32::try_from(std::process::id())<span class="question-mark">?</span>;
-<a href=#1391 id=1391 data-nosnippet>1391</a>        <span class="kw">let </span>parent = ProcStat::read(pid).context(<span class="string">"no stat"</span>)<span class="question-mark">?</span>.ppid;
-<a href=#1392 id=1392 data-nosnippet>1392</a>        <span class="macro">assert!</span>(ProcStat::is_ancestor(parent));
-<a href=#1393 id=1393 data-nosnippet>1393</a>        <span class="macro">assert!</span>(!ProcStat::is_ancestor(pid));
-<a href=#1394 id=1394 data-nosnippet>1394</a>        <span class="macro">assert!</span>(!ProcStat::is_ancestor(i32::MAX));
-<a href=#1395 id=1395 data-nosnippet>1395</a>        <span class="prelude-val">Ok</span>(())
-<a href=#1396 id=1396 data-nosnippet>1396</a>    }
-<a href=#1397 id=1397 data-nosnippet>1397</a>
-<a href=#1398 id=1398 data-nosnippet>1398</a>    <span class="attr">#[test]
-<a href=#1399 id=1399 data-nosnippet>1399</a>    </span><span class="kw">fn </span>stop_after_death() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#1400 id=1400 data-nosnippet>1400</a>        <span class="kw">let </span>d = tempdir()<span class="question-mark">?</span>;
-<a href=#1401 id=1401 data-nosnippet>1401</a>        <span class="kw">let </span><span class="kw-2">mut </span>p = Process::start(d.path(), <span class="string">""</span>, <span class="string">"true"</span>, <span class="kw-2">&amp;</span>[])<span class="question-mark">?</span>;
-<a href=#1402 id=1402 data-nosnippet>1402</a>        <span class="kw">let </span>deadline = Instant::now() + Duration::from_secs(<span class="number">5</span>);
-<a href=#1403 id=1403 data-nosnippet>1403</a>        <span class="kw">while </span>!p.died() &amp;&amp; Instant::now() &lt; deadline {
-<a href=#1404 id=1404 data-nosnippet>1404</a>            sleep(Duration::from_millis(<span class="number">10</span>));
-<a href=#1405 id=1405 data-nosnippet>1405</a>        }
-<a href=#1406 id=1406 data-nosnippet>1406</a>        p.stop()<span class="question-mark">?</span>;
-<a href=#1407 id=1407 data-nosnippet>1407</a>        <span class="macro">assert!</span>(p.watch.is_none());
-<a href=#1408 id=1408 data-nosnippet>1408</a>        <span class="prelude-val">Ok</span>(())
-<a href=#1409 id=1409 data-nosnippet>1409</a>    }
-<a href=#1410 id=1410 data-nosnippet>1410</a>
-<a href=#1411 id=1411 data-nosnippet>1411</a>    <span class="attr">#[test]
-<a href=#1412 id=1412 data-nosnippet>1412</a>    </span><span class="kw">fn </span>stop_exec_without_processes() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#1413 id=1413 data-nosnippet>1413</a>        <span class="kw">let </span>d = tempdir()<span class="question-mark">?</span>;
-<a href=#1414 id=1414 data-nosnippet>1414</a>        <span class="kw">let </span><span class="kw-2">mut </span>p = Process::start(d.path(), <span class="string">""</span>, <span class="string">"sleep"</span>, <span class="kw-2">&amp;</span>[<span class="string">"500"</span>])<span class="question-mark">?</span>;
-<a href=#1415 id=1415 data-nosnippet>1415</a>        p.stop_exec(Path::new(<span class="string">"/nonexistent"</span>), <span class="string">"--none"</span>);
-<a href=#1416 id=1416 data-nosnippet>1416</a>        <span class="macro">assert!</span>(p.flags.stopping.load(Ordering::SeqCst));
-<a href=#1417 id=1417 data-nosnippet>1417</a>        p.stop()<span class="question-mark">?</span>;
-<a href=#1418 id=1418 data-nosnippet>1418</a>        <span class="macro">assert!</span>(!p.died());
-<a href=#1419 id=1419 data-nosnippet>1419</a>        <span class="prelude-val">Ok</span>(())
-<a href=#1420 id=1420 data-nosnippet>1420</a>    }
-<a href=#1421 id=1421 data-nosnippet>1421</a>}
+<a href=#1288 id=1288 data-nosnippet>1288</a>        <span class="kw">let </span>got = find_processes(Path::new(<span class="string">"/other"</span>), <span class="kw-2">&amp;</span>marker);
+<a href=#1289 id=1289 data-nosnippet>1289</a>        <span class="macro">assert!</span>(got.is_empty(), <span class="string">"{got:?}"</span>);
+<a href=#1290 id=1290 data-nosnippet>1290</a>
+<a href=#1291 id=1291 data-nosnippet>1291</a>        signal_processes(<span class="kw-2">&amp;</span>found, Signal::SIGKILL);
+<a href=#1292 id=1292 data-nosnippet>1292</a>        kill(Pid::from_raw(-pid), Signal::SIGKILL).ok();
+<a href=#1293 id=1293 data-nosnippet>1293</a>        child.wait()<span class="question-mark">?</span>;
+<a href=#1294 id=1294 data-nosnippet>1294</a>        <span class="prelude-val">Ok</span>(())
+<a href=#1295 id=1295 data-nosnippet>1295</a>    }
+<a href=#1296 id=1296 data-nosnippet>1296</a>
+<a href=#1297 id=1297 data-nosnippet>1297</a>    <span class="attr">#[test]
+<a href=#1298 id=1298 data-nosnippet>1298</a>    </span><span class="kw">fn </span>cmdline_containing() {
+<a href=#1299 id=1299 data-nosnippet>1299</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root/crio/node-0/run\0"</span>;
+<a href=#1300 id=1300 data-nosnippet>1300</a>        <span class="kw">let </span>names = <span class="kw-2">&amp;</span>[<span class="string">"conmon"</span>, <span class="string">"conmonrs"</span>];
+<a href=#1301 id=1301 data-nosnippet>1301</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0"</span>));
+<a href=#1302 id=1302 data-nosnippet>1302</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0/"</span>));
+<a href=#1303 id=1303 data-nosnippet>1303</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-0/run"</span>));
+<a href=#1304 id=1304 data-nosnippet>1304</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">"/root/crio/node-1"</span>));
+<a href=#1305 id=1305 data-nosnippet>1305</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[<span class="string">"conmon"</span>], <span class="string">"/root/crio/node-0"</span>));
+<a href=#1306 id=1306 data-nosnippet>1306</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[], <span class="string">"/root/crio/node-0"</span>));
+<a href=#1307 id=1307 data-nosnippet>1307</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">""</span>));
+<a href=#1308 id=1308 data-nosnippet>1308</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, names, <span class="string">"/"</span>));
+<a href=#1309 id=1309 data-nosnippet>1309</a>        <span class="macro">assert!</span>(!cmdline_contains(<span class="string">b""</span>, names, <span class="string">"/root"</span>));
+<a href=#1310 id=1310 data-nosnippet>1310</a>
+<a href=#1311 id=1311 data-nosnippet>1311</a>        <span class="comment">// After a separator
+<a href=#1312 id=1312 data-nosnippet>1312</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/bin/containerd-shim-runc-v2\0-address=/r/containerd/node-1/c.sock\0"</span>;
+<a href=#1313 id=1313 data-nosnippet>1313</a>        <span class="kw">let </span>names = <span class="kw-2">&amp;</span>[<span class="string">"containerd-shim-runc-v2"</span>];
+<a href=#1314 id=1314 data-nosnippet>1314</a>        <span class="macro">assert!</span>(cmdline_contains(cmdline, names, <span class="string">"/r/containerd/node-1"</span>));
+<a href=#1315 id=1315 data-nosnippet>1315</a>
+<a href=#1316 id=1316 data-nosnippet>1316</a>        <span class="comment">// node-1 is not node-10
+<a href=#1317 id=1317 data-nosnippet>1317</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root/crio/node-10/run\0"</span>;
+<a href=#1318 id=1318 data-nosnippet>1318</a>        <span class="macro">assert!</span>(!cmdline_contains(
+<a href=#1319 id=1319 data-nosnippet>1319</a>            cmdline,
+<a href=#1320 id=1320 data-nosnippet>1320</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
+<a href=#1321 id=1321 data-nosnippet>1321</a>            <span class="string">"/root/crio/node-1"
+<a href=#1322 id=1322 data-nosnippet>1322</a>        </span>));
+<a href=#1323 id=1323 data-nosnippet>1323</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir=/root/crio/node-10\0"</span>;
+<a href=#1324 id=1324 data-nosnippet>1324</a>        <span class="macro">assert!</span>(!cmdline_contains(
+<a href=#1325 id=1325 data-nosnippet>1325</a>            cmdline,
+<a href=#1326 id=1326 data-nosnippet>1326</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
+<a href=#1327 id=1327 data-nosnippet>1327</a>            <span class="string">"/root/crio/node-1"
+<a href=#1328 id=1328 data-nosnippet>1328</a>        </span>));
+<a href=#1329 id=1329 data-nosnippet>1329</a>
+<a href=#1330 id=1330 data-nosnippet>1330</a>        <span class="comment">// A run directory which ends with this one, or starts with it
+<a href=#1331 id=1331 data-nosnippet>1331</a>        </span><span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/other/root/crio/node-1/run\0"</span>;
+<a href=#1332 id=1332 data-nosnippet>1332</a>        <span class="macro">assert!</span>(!cmdline_contains(
+<a href=#1333 id=1333 data-nosnippet>1333</a>            cmdline,
+<a href=#1334 id=1334 data-nosnippet>1334</a>            <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>],
+<a href=#1335 id=1335 data-nosnippet>1335</a>            <span class="string">"/root/crio/node-1"
+<a href=#1336 id=1336 data-nosnippet>1336</a>        </span>));
+<a href=#1337 id=1337 data-nosnippet>1337</a>        <span class="kw">let </span>cmdline = <span class="string">b"/nix/bin/conmonrs\0--runtime-dir\0/root-2/crio/node-1/run\0"</span>;
+<a href=#1338 id=1338 data-nosnippet>1338</a>        <span class="macro">assert!</span>(!cmdline_contains(cmdline, <span class="kw-2">&amp;</span>[<span class="string">"conmonrs"</span>], <span class="string">"/root"</span>));
+<a href=#1339 id=1339 data-nosnippet>1339</a>    }
+<a href=#1340 id=1340 data-nosnippet>1340</a>
+<a href=#1341 id=1341 data-nosnippet>1341</a>    <span class="attr">#[test]
+<a href=#1342 id=1342 data-nosnippet>1342</a>    </span><span class="kw">fn </span>cmdline_matching() {
+<a href=#1343 id=1343 data-nosnippet>1343</a>        <span class="kw">let </span>exe = Path::new(<span class="string">"/bin/kubelet"</span>);
+<a href=#1344 id=1344 data-nosnippet>1344</a>        <span class="macro">assert!</span>(cmdline_matches(
+<a href=#1345 id=1345 data-nosnippet>1345</a>            <span class="string">b"/bin/kubelet\0--a\0--config=x\0"</span>,
+<a href=#1346 id=1346 data-nosnippet>1346</a>            exe,
+<a href=#1347 id=1347 data-nosnippet>1347</a>            <span class="string">"--config=x"
+<a href=#1348 id=1348 data-nosnippet>1348</a>        </span>));
+<a href=#1349 id=1349 data-nosnippet>1349</a>        <span class="macro">assert!</span>(!cmdline_matches(
+<a href=#1350 id=1350 data-nosnippet>1350</a>            <span class="string">b"/bin/kubelet\0--config=xy\0"</span>,
+<a href=#1351 id=1351 data-nosnippet>1351</a>            exe,
+<a href=#1352 id=1352 data-nosnippet>1352</a>            <span class="string">"--config=x"
+<a href=#1353 id=1353 data-nosnippet>1353</a>        </span>));
+<a href=#1354 id=1354 data-nosnippet>1354</a>        <span class="macro">assert!</span>(!cmdline_matches(
+<a href=#1355 id=1355 data-nosnippet>1355</a>            <span class="string">b"podman\0/bin/kubelet\0--config=x\0"</span>,
+<a href=#1356 id=1356 data-nosnippet>1356</a>            exe,
+<a href=#1357 id=1357 data-nosnippet>1357</a>            <span class="string">"--config=x"
+<a href=#1358 id=1358 data-nosnippet>1358</a>        </span>));
+<a href=#1359 id=1359 data-nosnippet>1359</a>        <span class="macro">assert!</span>(!cmdline_matches(<span class="string">b""</span>, exe, <span class="string">"--config=x"</span>));
+<a href=#1360 id=1360 data-nosnippet>1360</a>    }
+<a href=#1361 id=1361 data-nosnippet>1361</a>
+<a href=#1362 id=1362 data-nosnippet>1362</a>    <span class="attr">#[test]
+<a href=#1363 id=1363 data-nosnippet>1363</a>    </span><span class="kw">fn </span>proc_stat_parse() {
+<a href=#1364 id=1364 data-nosnippet>1364</a>        <span class="kw">let </span>stat = <span class="string">"42 (a) b (c)) S 1 42 42 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 12345 \
+<a href=#1365 id=1365 data-nosnippet>1365</a>                    8192 100 18446744073709551615"</span>;
+<a href=#1366 id=1366 data-nosnippet>1366</a>        <span class="macro">assert_eq!</span>(
+<a href=#1367 id=1367 data-nosnippet>1367</a>            ProcStat::parse(stat),
+<a href=#1368 id=1368 data-nosnippet>1368</a>            <span class="prelude-val">Some</span>(ProcStat {
+<a href=#1369 id=1369 data-nosnippet>1369</a>                state: <span class="string">'S'</span>,
+<a href=#1370 id=1370 data-nosnippet>1370</a>                ppid: <span class="number">1</span>,
+<a href=#1371 id=1371 data-nosnippet>1371</a>                start_time: <span class="number">12345
+<a href=#1372 id=1372 data-nosnippet>1372</a>            </span>})
+<a href=#1373 id=1373 data-nosnippet>1373</a>        );
+<a href=#1374 id=1374 data-nosnippet>1374</a>        <span class="macro">assert_eq!</span>(ProcStat::parse(<span class="string">"42 (a) Z"</span>), <span class="prelude-val">None</span>);
+<a href=#1375 id=1375 data-nosnippet>1375</a>        <span class="macro">assert_eq!</span>(ProcStat::parse(<span class="string">"garbage"</span>), <span class="prelude-val">None</span>);
+<a href=#1376 id=1376 data-nosnippet>1376</a>    }
+<a href=#1377 id=1377 data-nosnippet>1377</a>
+<a href=#1378 id=1378 data-nosnippet>1378</a>    <span class="attr">#[test]
+<a href=#1379 id=1379 data-nosnippet>1379</a>    </span><span class="kw">fn </span>proc_stat_alive() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#1380 id=1380 data-nosnippet>1380</a>        <span class="kw">let </span>pid = i32::try_from(std::process::id())<span class="question-mark">?</span>;
+<a href=#1381 id=1381 data-nosnippet>1381</a>        <span class="kw">let </span>start = ProcStat::read(pid).context(<span class="string">"no stat"</span>)<span class="question-mark">?</span>.start_time;
+<a href=#1382 id=1382 data-nosnippet>1382</a>        <span class="macro">assert!</span>(ProcStat::alive_since(pid, start));
+<a href=#1383 id=1383 data-nosnippet>1383</a>        <span class="comment">// A reused PID
+<a href=#1384 id=1384 data-nosnippet>1384</a>        </span><span class="macro">assert!</span>(!ProcStat::alive_since(pid, start + <span class="number">1</span>));
+<a href=#1385 id=1385 data-nosnippet>1385</a>        <span class="macro">assert!</span>(!ProcStat::alive_since(i32::MAX, start));
+<a href=#1386 id=1386 data-nosnippet>1386</a>        <span class="prelude-val">Ok</span>(())
+<a href=#1387 id=1387 data-nosnippet>1387</a>    }
+<a href=#1388 id=1388 data-nosnippet>1388</a>
+<a href=#1389 id=1389 data-nosnippet>1389</a>    <span class="attr">#[test]
+<a href=#1390 id=1390 data-nosnippet>1390</a>    </span><span class="kw">fn </span>proc_stat_is_ancestor() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#1391 id=1391 data-nosnippet>1391</a>        <span class="kw">let </span>pid = i32::try_from(std::process::id())<span class="question-mark">?</span>;
+<a href=#1392 id=1392 data-nosnippet>1392</a>        <span class="kw">let </span>parent = ProcStat::read(pid).context(<span class="string">"no stat"</span>)<span class="question-mark">?</span>.ppid;
+<a href=#1393 id=1393 data-nosnippet>1393</a>        <span class="macro">assert!</span>(ProcStat::is_ancestor(parent));
+<a href=#1394 id=1394 data-nosnippet>1394</a>        <span class="macro">assert!</span>(!ProcStat::is_ancestor(pid));
+<a href=#1395 id=1395 data-nosnippet>1395</a>        <span class="macro">assert!</span>(!ProcStat::is_ancestor(i32::MAX));
+<a href=#1396 id=1396 data-nosnippet>1396</a>        <span class="prelude-val">Ok</span>(())
+<a href=#1397 id=1397 data-nosnippet>1397</a>    }
+<a href=#1398 id=1398 data-nosnippet>1398</a>
+<a href=#1399 id=1399 data-nosnippet>1399</a>    <span class="attr">#[test]
+<a href=#1400 id=1400 data-nosnippet>1400</a>    </span><span class="kw">fn </span>stop_after_death() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#1401 id=1401 data-nosnippet>1401</a>        <span class="kw">let </span>d = tempdir()<span class="question-mark">?</span>;
+<a href=#1402 id=1402 data-nosnippet>1402</a>        <span class="kw">let </span><span class="kw-2">mut </span>p = Process::start(d.path(), <span class="string">""</span>, <span class="string">"true"</span>, <span class="kw-2">&amp;</span>[])<span class="question-mark">?</span>;
+<a href=#1403 id=1403 data-nosnippet>1403</a>        <span class="kw">let </span>deadline = Instant::now() + Duration::from_secs(<span class="number">5</span>);
+<a href=#1404 id=1404 data-nosnippet>1404</a>        <span class="kw">while </span>!p.died() &amp;&amp; Instant::now() &lt; deadline {
+<a href=#1405 id=1405 data-nosnippet>1405</a>            sleep(Duration::from_millis(<span class="number">10</span>));
+<a href=#1406 id=1406 data-nosnippet>1406</a>        }
+<a href=#1407 id=1407 data-nosnippet>1407</a>        p.stop()<span class="question-mark">?</span>;
+<a href=#1408 id=1408 data-nosnippet>1408</a>        <span class="macro">assert!</span>(p.watch.is_none());
+<a href=#1409 id=1409 data-nosnippet>1409</a>        <span class="prelude-val">Ok</span>(())
+<a href=#1410 id=1410 data-nosnippet>1410</a>    }
+<a href=#1411 id=1411 data-nosnippet>1411</a>
+<a href=#1412 id=1412 data-nosnippet>1412</a>    <span class="attr">#[test]
+<a href=#1413 id=1413 data-nosnippet>1413</a>    </span><span class="kw">fn </span>stop_exec_without_processes() -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#1414 id=1414 data-nosnippet>1414</a>        <span class="kw">let </span>d = tempdir()<span class="question-mark">?</span>;
+<a href=#1415 id=1415 data-nosnippet>1415</a>        <span class="kw">let </span><span class="kw-2">mut </span>p = Process::start(d.path(), <span class="string">""</span>, <span class="string">"sleep"</span>, <span class="kw-2">&amp;</span>[<span class="string">"500"</span>])<span class="question-mark">?</span>;
+<a href=#1416 id=1416 data-nosnippet>1416</a>        p.stop_exec(Path::new(<span class="string">"/nonexistent"</span>), <span class="string">"--none"</span>);
+<a href=#1417 id=1417 data-nosnippet>1417</a>        <span class="macro">assert!</span>(p.flags.stopping.load(Ordering::SeqCst));
+<a href=#1418 id=1418 data-nosnippet>1418</a>        p.stop()<span class="question-mark">?</span>;
+<a href=#1419 id=1419 data-nosnippet>1419</a>        <span class="macro">assert!</span>(!p.died());
+<a href=#1420 id=1420 data-nosnippet>1420</a>        <span class="prelude-val">Ok</span>(())
+<a href=#1421 id=1421 data-nosnippet>1421</a>    }
+<a href=#1422 id=1422 data-nosnippet>1422</a>}
 </code></pre></div></section></main></body></html>

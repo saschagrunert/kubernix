@@ -107,7 +107,7 @@
 <a href=#107 id=107 data-nosnippet>107</a>                    </span>.components
 <a href=#108 id=108 data-nosnippet>108</a>                    .iter()
 <a href=#109 id=109 data-nosnippet>109</a>                    .filter(|c| c.phase() == phase)
-<a href=#110 id=110 data-nosnippet>110</a>                    .map(|c| c.as_ref())
+<a href=#110 id=110 data-nosnippet>110</a>                    .map(AsRef::as_ref)
 <a href=#111 id=111 data-nosnippet>111</a>                    .collect();
 <a href=#112 id=112 data-nosnippet>112</a>                (phase, group)
 <a href=#113 id=113 data-nosnippet>113</a>            })
@@ -204,8 +204,8 @@
 <a href=#204 id=204 data-nosnippet>204</a>        <span class="kw">for </span>result <span class="kw">in </span>results {
 <a href=#205 id=205 data-nosnippet>205</a>            <span class="kw">match </span>result {
 <a href=#206 id=206 data-nosnippet>206</a>                <span class="prelude-val">Ok</span>(p) =&gt; group.push(p),
-<a href=#207 id=207 data-nosnippet>207</a>                <span class="prelude-val">Err</span>(e) <span class="kw">if </span>e.is::&lt;Canceled&gt;() =&gt; <span class="macro">debug!</span>(<span class="string">"{:#}"</span>, e),
-<a href=#208 id=208 data-nosnippet>208</a>                <span class="prelude-val">Err</span>(e) =&gt; failures.push(<span class="macro">format!</span>(<span class="string">"{:#}"</span>, e)),
+<a href=#207 id=207 data-nosnippet>207</a>                <span class="prelude-val">Err</span>(e) <span class="kw">if </span>e.is::&lt;Canceled&gt;() =&gt; <span class="macro">debug!</span>(<span class="string">"{e:#}"</span>),
+<a href=#208 id=208 data-nosnippet>208</a>                <span class="prelude-val">Err</span>(e) =&gt; failures.push(<span class="macro">format!</span>(<span class="string">"{e:#}"</span>)),
 <a href=#209 id=209 data-nosnippet>209</a>            }
 <a href=#210 id=210 data-nosnippet>210</a>        }
 <a href=#211 id=211 data-nosnippet>211</a>        (group, failures)
@@ -315,20 +315,21 @@
 <a href=#315 id=315 data-nosnippet>315</a>
 <a href=#316 id=316 data-nosnippet>316</a>        <span class="kw">let </span>(group, failures) = ComponentRegistry::start_phase(<span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>a, <span class="kw-2">&amp;</span>a], start_fake);
 <a href=#317 id=317 data-nosnippet>317</a>        <span class="macro">assert_eq!</span>(group.len(), <span class="number">2</span>);
-<a href=#318 id=318 data-nosnippet>318</a>        <span class="macro">assert!</span>(failures.is_empty());
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="macro">assert!</span>(failures.is_empty(), <span class="string">"{failures:?}"</span>);
 <a href=#319 id=319 data-nosnippet>319</a>    }
 <a href=#320 id=320 data-nosnippet>320</a>
 <a href=#321 id=321 data-nosnippet>321</a>    <span class="attr">#[test]
 <a href=#322 id=322 data-nosnippet>322</a>    </span><span class="kw">fn </span>empty_registry() {
 <a href=#323 id=323 data-nosnippet>323</a>        <span class="kw">let </span>reg = ComponentRegistry::new();
-<a href=#324 id=324 data-nosnippet>324</a>        <span class="macro">assert!</span>(reg.by_phase().is_empty());
-<a href=#325 id=325 data-nosnippet>325</a>    }
-<a href=#326 id=326 data-nosnippet>326</a>
-<a href=#327 id=327 data-nosnippet>327</a>    <span class="attr">#[test]
-<a href=#328 id=328 data-nosnippet>328</a>    </span><span class="kw">fn </span>phase_ordering() {
-<a href=#329 id=329 data-nosnippet>329</a>        <span class="macro">assert!</span>(Phase::Infrastructure &lt; Phase::ControlPlane);
-<a href=#330 id=330 data-nosnippet>330</a>        <span class="macro">assert!</span>(Phase::ControlPlane &lt; Phase::Controller);
-<a href=#331 id=331 data-nosnippet>331</a>        <span class="macro">assert!</span>(Phase::Controller &lt; Phase::NodeAgent);
-<a href=#332 id=332 data-nosnippet>332</a>    }
-<a href=#333 id=333 data-nosnippet>333</a>}
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">let </span>got = reg.by_phase();
+<a href=#325 id=325 data-nosnippet>325</a>        <span class="macro">assert!</span>(got.is_empty(), <span class="string">"{} phases"</span>, got.len());
+<a href=#326 id=326 data-nosnippet>326</a>    }
+<a href=#327 id=327 data-nosnippet>327</a>
+<a href=#328 id=328 data-nosnippet>328</a>    <span class="attr">#[test]
+<a href=#329 id=329 data-nosnippet>329</a>    </span><span class="kw">fn </span>phase_ordering() {
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="macro">assert!</span>(Phase::Infrastructure &lt; Phase::ControlPlane);
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="macro">assert!</span>(Phase::ControlPlane &lt; Phase::Controller);
+<a href=#332 id=332 data-nosnippet>332</a>        <span class="macro">assert!</span>(Phase::Controller &lt; Phase::NodeAgent);
+<a href=#333 id=333 data-nosnippet>333</a>    }
+<a href=#334 id=334 data-nosnippet>334</a>}
 </code></pre></div></section></main></body></html>

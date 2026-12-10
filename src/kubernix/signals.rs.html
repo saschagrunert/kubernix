@@ -60,7 +60,7 @@
 <a href=#60 id=60 data-nosnippet>60</a>            <span class="prelude-val">Some</span>(t) <span class="kw">if </span>signal != SIGHUP &amp;&amp; now.saturating_duration_since(t) &gt;= DUPLICATE_WINDOW =&gt; {
 <a href=#61 id=61 data-nosnippet>61</a>                <span class="self">self</span>.forced.store(<span class="bool-val">true</span>, Ordering::SeqCst);
 <a href=#62 id=62 data-nosnippet>62</a>            }
-<a href=#63 id=63 data-nosnippet>63</a>            <span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; <span class="macro">debug!</span>(<span class="string">"Ignoring signal {}, it does not force quit"</span>, signal),
+<a href=#63 id=63 data-nosnippet>63</a>            <span class="prelude-val">Some</span>(<span class="kw">_</span>) =&gt; <span class="macro">debug!</span>(<span class="string">"Ignoring signal {signal}, it does not force quit"</span>),
 <a href=#64 id=64 data-nosnippet>64</a>        }
 <a href=#65 id=65 data-nosnippet>65</a>    }
 <a href=#66 id=66 data-nosnippet>66</a>}

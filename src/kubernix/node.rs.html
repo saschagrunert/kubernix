@@ -22,7 +22,7 @@
 <a href=#22 id=22 data-nosnippet>22</a>    <span class="doccomment">/// Retrieve the raw node name
 <a href=#23 id=23 data-nosnippet>23</a>    </span><span class="kw">pub fn </span>raw(number: u8) -&gt; String {
 <a href=#24 id=24 data-nosnippet>24</a>        <span class="kw">const </span>PREFIX: <span class="kw-2">&amp;</span>str = <span class="string">"node"</span>;
-<a href=#25 id=25 data-nosnippet>25</a>        <span class="macro">format!</span>(<span class="string">"{}-{}"</span>, PREFIX, number)
+<a href=#25 id=25 data-nosnippet>25</a>        <span class="macro">format!</span>(<span class="string">"{PREFIX}-{number}"</span>)
 <a href=#26 id=26 data-nosnippet>26</a>    }
 <a href=#27 id=27 data-nosnippet>27</a>}
 <a href=#28 id=28 data-nosnippet>28</a>

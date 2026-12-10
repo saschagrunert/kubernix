@@ -32,7 +32,7 @@
 <a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>new(node: u8) -&gt; <span class="self">Self </span>{
 <a href=#33 id=33 data-nosnippet>33</a>        <span class="self">Self </span>{
 <a href=#34 id=34 data-nosnippet>34</a>            node,
-<a href=#35 id=35 data-nosnippet>35</a>            name: <span class="macro">format!</span>(<span class="string">"Containerd (node {})"</span>, node),
+<a href=#35 id=35 data-nosnippet>35</a>            name: <span class="macro">format!</span>(<span class="string">"Containerd (node {node})"</span>),
 <a href=#36 id=36 data-nosnippet>36</a>        }
 <a href=#37 id=37 data-nosnippet>37</a>    }
 <a href=#38 id=38 data-nosnippet>38</a>}
@@ -119,7 +119,7 @@
 <a href=#119 id=119 data-nosnippet>119</a>
 <a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span><span class="kw-2">mut </span>process = <span class="kw">if </span>config.multi_node() &amp;&amp; !config.is_rootless() {
 <a href=#121 id=121 data-nosnippet>121</a>            <span class="comment">// Run inside a container
-<a href=#122 id=122 data-nosnippet>122</a>            </span><span class="kw">let </span>identifier = <span class="macro">format!</span>(<span class="string">"Containerd {}"</span>, node_name);
+<a href=#122 id=122 data-nosnippet>122</a>            </span><span class="kw">let </span>identifier = <span class="macro">format!</span>(<span class="string">"Containerd {node_name}"</span>);
 <a href=#123 id=123 data-nosnippet>123</a>            Container::start(config, <span class="kw-2">&amp;</span>dir, <span class="kw-2">&amp;</span>identifier, CONTAINERD, <span class="kw-2">&amp;</span>node_name, args, <span class="kw-2">&amp;</span>[])<span class="question-mark">?
 <a href=#124 id=124 data-nosnippet>124</a>        </span>} <span class="kw">else </span>{
 <a href=#125 id=125 data-nosnippet>125</a>            Process::start(<span class="kw-2">&amp;</span>dir, <span class="string">"Containerd"</span>, CONTAINERD, args)<span class="question-mark">?
@@ -301,7 +301,7 @@
 <a href=#301 id=301 data-nosnippet>301</a>            <span class="macro">assert_eq!</span>(runtime[<span class="string">"options"</span>][<span class="string">"BinaryName"</span>].as_str(), <span class="prelude-val">Some</span>(path));
 <a href=#302 id=302 data-nosnippet>302</a>            <span class="macro">assert_eq!</span>(
 <a href=#303 id=303 data-nosnippet>303</a>                runtime[<span class="string">"options"</span>][<span class="string">"Root"</span>].as_str(),
-<a href=#304 id=304 data-nosnippet>304</a>                <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"/kubernix/containerd/node/{}"</span>, name).as_str())
+<a href=#304 id=304 data-nosnippet>304</a>                <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"/kubernix/containerd/node/{name}"</span>).as_str())
 <a href=#305 id=305 data-nosnippet>305</a>            );
 <a href=#306 id=306 data-nosnippet>306</a>        }
 <a href=#307 id=307 data-nosnippet>307</a>        <span class="prelude-val">Ok</span>(())
@@ -388,7 +388,7 @@
 <a href=#388 id=388 data-nosnippet>388</a>                (<span class="string">"plugin_path"</span>, <span class="string">"/kubernix/containerd/node/nri/plugins"</span>),
 <a href=#389 id=389 data-nosnippet>389</a>                (<span class="string">"plugin_config_path"</span>, <span class="string">"/kubernix/containerd/node/nri/conf.d"</span>),
 <a href=#390 id=390 data-nosnippet>390</a>            ] {
-<a href=#391 id=391 data-nosnippet>391</a>                <span class="macro">assert_eq!</span>(nri[key].as_str(), <span class="prelude-val">Some</span>(expected), <span class="string">"{}"</span>, key);
+<a href=#391 id=391 data-nosnippet>391</a>                <span class="macro">assert_eq!</span>(nri[key].as_str(), <span class="prelude-val">Some</span>(expected), <span class="string">"{key}"</span>);
 <a href=#392 id=392 data-nosnippet>392</a>            }
 <a href=#393 id=393 data-nosnippet>393</a>        }
 <a href=#394 id=394 data-nosnippet>394</a>        <span class="prelude-val">Ok</span>(())
@@ -403,7 +403,7 @@
 <a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">for </span>name <span class="kw">in </span>[<span class="string">"crun"</span>, <span class="string">"runc"</span>] {
 <a href=#404 id=404 data-nosnippet>404</a>            <span class="macro">assert_eq!</span>(
 <a href=#405 id=405 data-nosnippet>405</a>                runtimes[name][<span class="string">"options"</span>][<span class="string">"BinaryName"</span>].as_str(),
-<a href=#406 id=406 data-nosnippet>406</a>                <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"/kubernix/containerd/node/{}-rootless"</span>, name).as_str())
+<a href=#406 id=406 data-nosnippet>406</a>                <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"/kubernix/containerd/node/{name}-rootless"</span>).as_str())
 <a href=#407 id=407 data-nosnippet>407</a>            );
 <a href=#408 id=408 data-nosnippet>408</a>        }
 <a href=#409 id=409 data-nosnippet>409</a>        <span class="prelude-val">Ok</span>(())

@@ -73,10 +73,10 @@
 <a href=#73 id=73 data-nosnippet>73</a>
 <a href=#74 id=74 data-nosnippet>74</a>    <span class="kw">fn </span>check_output(args: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str], output: Output) -&gt; <span class="prelude-ty">Result</span>&lt;Output&gt; {
 <a href=#75 id=75 data-nosnippet>75</a>        <span class="kw">if </span>!output.status.success() {
-<a href=#76 id=76 data-nosnippet>76</a>            <span class="macro">trace!</span>(<span class="string">"kubectl args: {:?}"</span>, args);
-<a href=#77 id=77 data-nosnippet>77</a>            <span class="macro">debug!</span>(<span class="string">"kubectl output: {:?}"</span>, output);
+<a href=#76 id=76 data-nosnippet>76</a>            <span class="macro">trace!</span>(<span class="string">"kubectl args: {args:?}"</span>);
+<a href=#77 id=77 data-nosnippet>77</a>            <span class="macro">debug!</span>(<span class="string">"kubectl output: {output:?}"</span>);
 <a href=#78 id=78 data-nosnippet>78</a>            <span class="kw">match </span><span class="self">Self</span>::error_line(<span class="kw-2">&amp;</span>String::from_utf8_lossy(<span class="kw-2">&amp;</span>output.stderr)) {
-<a href=#79 id=79 data-nosnippet>79</a>                <span class="prelude-val">Some</span>(line) =&gt; <span class="macro">bail!</span>(<span class="string">"kubectl command failed: {}"</span>, line),
+<a href=#79 id=79 data-nosnippet>79</a>                <span class="prelude-val">Some</span>(line) =&gt; <span class="macro">bail!</span>(<span class="string">"kubectl command failed: {line}"</span>),
 <a href=#80 id=80 data-nosnippet>80</a>                <span class="prelude-val">None </span>=&gt; <span class="macro">bail!</span>(<span class="string">"kubectl command failed"</span>),
 <a href=#81 id=81 data-nosnippet>81</a>            }
 <a href=#82 id=82 data-nosnippet>82</a>        }
@@ -105,9 +105,9 @@
 <a href=#105 id=105 data-nosnippet>105</a>    <span class="doccomment">/// Wait for all pods matching a label to be ready, or until `shutdown`
 <a href=#106 id=106 data-nosnippet>106</a>    /// is set.
 <a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>wait_ready(<span class="kw-2">&amp;</span><span class="self">self</span>, name: <span class="kw-2">&amp;</span>str, shutdown: <span class="kw-2">&amp;</span>AtomicBool) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="macro">debug!</span>(<span class="string">"Waiting for {} to be ready"</span>, name);
+<a href=#108 id=108 data-nosnippet>108</a>        <span class="macro">debug!</span>(<span class="string">"Waiting for {name} to be ready"</span>);
 <a href=#109 id=109 data-nosnippet>109</a>        <span class="kw">let </span>cancel = || shutdown.load(Ordering::Relaxed);
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>label = <span class="macro">format!</span>(<span class="string">"-l=k8s-app={}"</span>, name);
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>label = <span class="macro">format!</span>(<span class="string">"-l=k8s-app={name}"</span>);
 <a href=#111 id=111 data-nosnippet>111</a>        wait_for(
 <a href=#112 id=112 data-nosnippet>112</a>            name,
 <a href=#113 id=113 data-nosnippet>113</a>            Duration::from_secs(READINESS_TIMEOUT),
@@ -132,13 +132,13 @@
 <a href=#132 id=132 data-nosnippet>132</a>        )
 <a href=#133 id=133 data-nosnippet>133</a>        .map_err(|e| {
 <a href=#134 id=134 data-nosnippet>134</a>            <span class="kw">let </span>msg = <span class="kw">if </span>e.is::&lt;process::Canceled&gt;() {
-<a href=#135 id=135 data-nosnippet>135</a>                <span class="macro">format!</span>(<span class="string">"Shutdown requested while waiting for {}"</span>, name)
+<a href=#135 id=135 data-nosnippet>135</a>                <span class="macro">format!</span>(<span class="string">"Shutdown requested while waiting for {name}"</span>)
 <a href=#136 id=136 data-nosnippet>136</a>            } <span class="kw">else </span>{
-<a href=#137 id=137 data-nosnippet>137</a>                <span class="macro">format!</span>(<span class="string">"Unable to wait for {} pod"</span>, name)
+<a href=#137 id=137 data-nosnippet>137</a>                <span class="macro">format!</span>(<span class="string">"Unable to wait for {name} pod"</span>)
 <a href=#138 id=138 data-nosnippet>138</a>            };
 <a href=#139 id=139 data-nosnippet>139</a>            e.context(msg)
 <a href=#140 id=140 data-nosnippet>140</a>        })<span class="question-mark">?</span>;
-<a href=#141 id=141 data-nosnippet>141</a>        <span class="macro">debug!</span>(<span class="string">"{} ready"</span>, name);
+<a href=#141 id=141 data-nosnippet>141</a>        <span class="macro">debug!</span>(<span class="string">"{name} ready"</span>);
 <a href=#142 id=142 data-nosnippet>142</a>        <span class="prelude-val">Ok</span>(())
 <a href=#143 id=143 data-nosnippet>143</a>    }
 <a href=#144 id=144 data-nosnippet>144</a>
@@ -318,7 +318,7 @@
 <a href=#318 id=318 data-nosnippet>318</a>        )
 <a href=#319 id=319 data-nosnippet>319</a>        .unwrap_err();
 <a href=#320 id=320 data-nosnippet>320</a>        <span class="macro">assert_eq!</span>(
-<a href=#321 id=321 data-nosnippet>321</a>            <span class="macro">format!</span>(<span class="string">"{:#}"</span>, err),
+<a href=#321 id=321 data-nosnippet>321</a>            <span class="macro">format!</span>(<span class="string">"{err:#}"</span>),
 <a href=#322 id=322 data-nosnippet>322</a>            <span class="string">"A cluster component died unexpectedly: not found"
 <a href=#323 id=323 data-nosnippet>323</a>        </span>);
 <a href=#324 id=324 data-nosnippet>324</a>        <span class="macro">assert_eq!</span>(checks.get(), <span class="number">2</span>);
@@ -410,7 +410,7 @@
 <a href=#410 id=410 data-nosnippet>410</a>            || <span class="macro">bail!</span>(<span class="string">"not healthy"</span>),
 <a href=#411 id=411 data-nosnippet>411</a>        )
 <a href=#412 id=412 data-nosnippet>412</a>        .unwrap_err();
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">let </span>msg = <span class="macro">format!</span>(<span class="string">"{:#}"</span>, err);
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw">let </span>msg = <span class="macro">format!</span>(<span class="string">"{err:#}"</span>);
 <a href=#414 id=414 data-nosnippet>414</a>        <span class="macro">assert!</span>(msg.contains(<span class="string">"Timed out after 0s"</span>));
 <a href=#415 id=415 data-nosnippet>415</a>        <span class="macro">assert!</span>(msg.contains(<span class="string">"not healthy"</span>));
 <a href=#416 id=416 data-nosnippet>416</a>    }
