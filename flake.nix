@@ -33,14 +33,17 @@
             packages = runtimePackages ++ (
               with pkgs;
               [
+                actionlint
                 binutils
+                cargo-auditable
+                cargo-deny
+                cargo-llvm-cov
                 clippy
                 coreutils
                 curl
                 gcc
                 git
                 markdownlint-cli2
-                nix-prefetch-git
                 prettier
                 procps
                 rustc
@@ -49,6 +52,12 @@
                 shellcheck
               ]
             );
+            # The static glibc for make build-static. gcc searches LIBRARY_PATH
+            # after the dynamic glibc, so dynamic links keep using it.
+            LIBRARY_PATH = "${pkgs.glibc.static}/lib";
+            # cargo llvm-cov needs the LLVM tools of the LLVM of rustc
+            LLVM_COV = "${pkgs.rustc.llvmPackages.llvm}/bin/llvm-cov";
+            LLVM_PROFDATA = "${pkgs.rustc.llvmPackages.llvm}/bin/llvm-profdata";
           };
         }
       );
