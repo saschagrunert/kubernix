@@ -106,16 +106,13 @@ impl Rootless {
         }
 
         for w in &f.warnings {
-            warn!("{}", w);
+            warn!("{w}");
         }
         for e in &f.errors {
-            error!("{}", e);
+            error!("{e}");
         }
         if !f.errors.is_empty() {
-            bail!(
-                "Rootless mode prerequisites are not met, see {}",
-                TROUBLESHOOTING
-            )
+            bail!("Rootless mode prerequisites are not met, see {TROUBLESHOOTING}")
         }
         Ok(())
     }
@@ -139,9 +136,8 @@ impl Rootless {
         };
         for controller in Self::missing_controllers(&enabled) {
             warn!(
-                "The cgroup controller '{}' is not delegated to the user, \
-                 pods may fail to start or their {} limits may not apply, see {}",
-                controller, controller, TROUBLESHOOTING
+                "The cgroup controller '{controller}' is not delegated to the user, \
+                 pods may fail to start or their {controller} limits may not apply, see {TROUBLESHOOTING}"
             );
         }
     }
@@ -215,22 +211,17 @@ impl Rootless {
         let uid = getuid();
         let user = Self::user_name(uid);
         let getsubids = System::find_executable("getsubids").ok();
-        let nss = read_to_string("/etc/nsswitch.conf")
-            .map(|x| Self::nss_has_subid(&x))
-            .unwrap_or(false);
+        let nss = read_to_string("/etc/nsswitch.conf").is_ok_and(|x| Self::nss_has_subid(&x));
         for (file, flag) in [("/etc/subuid", None), ("/etc/subgid", Some("-g"))] {
             let kind = if flag.is_some() { "GIDs" } else { "UIDs" };
             let count = match &getsubids {
                 Some(getsubids) => Self::getsubids_count(getsubids, flag, &user),
-                None => read_to_string(file)
-                    .map(|x| Self::subid_file_count(&x, &user, uid))
-                    .unwrap_or(0),
+                None => read_to_string(file).map_or(0, |x| Self::subid_file_count(&x, &user, uid)),
             };
             if count == 0 && getsubids.is_none() && nss {
                 f.warn(format!(
-                    "No subordinate {} for user '{}' found in '{}', \
-                     assuming that NSS provides them as configured in /etc/nsswitch.conf",
-                    kind, user, file
+                    "No subordinate {kind} for user '{user}' found in '{file}', \
+                     assuming that NSS provides them as configured in /etc/nsswitch.conf"
                 ));
             } else if count == 0 {
                 f.error(format!(
@@ -240,9 +231,8 @@ impl Rootless {
                 ));
             } else if count < MIN_SUBIDS {
                 f.warn(format!(
-                    "User '{}' has only {} subordinate {}, images with files of \
-                     higher IDs fail to unpack, {} are recommended",
-                    user, count, kind, MIN_SUBIDS
+                    "User '{user}' has only {count} subordinate {kind}, images with files of \
+                     higher IDs fail to unpack, {MIN_SUBIDS} are recommended"
                 ));
             }
         }
@@ -266,7 +256,7 @@ impl Rootless {
                 0
             }
             Err(e) => {
-                debug!("Unable to run getsubids: {}", e);
+                debug!("Unable to run getsubids: {e}");
                 0
             }
         }
@@ -312,10 +302,9 @@ impl Rootless {
     fn check_helper(f: &mut Findings, helper: &str, path: Option<PathBuf>, cap: u32) {
         let Some(path) = path else {
             f.error(format!(
-                "Unable to find '{}' in $PATH, install it on the host (for example \
+                "Unable to find '{helper}' in $PATH, install it on the host (for example \
                  from the 'uidmap', 'shadow-utils' or 'shadow' package), Nix cannot \
-                 provide setuid binaries",
-                helper
+                 provide setuid binaries"
             ));
             return;
         };
@@ -439,10 +428,9 @@ impl Rootless {
         let host = Self::proxy_host(value);
         if Self::is_loopback(host) {
             f.warn(format!(
-                "{} points to '{}' on the loopback interface of the host, which the \
+                "{name} points to '{host}' on the loopback interface of the host, which the \
                  rootless cluster cannot reach, so image pulls may fail. Let the proxy \
-                 listen on another address of the host and use that one instead",
-                name, host
+                 listen on another address of the host and use that one instead"
             ));
         }
     }
@@ -537,13 +525,9 @@ mod tests {
         let mut f = Findings::default();
         Rootless::check_helper(&mut f, "newuidmap", Some(helper), CAP_SETUID);
         Rootless::check_helper(&mut f, "newgidmap", None, CAP_SETGID);
-        assert_eq!(f.errors.len(), 2, "{:?}", f);
-        assert!(f.errors[0].contains("neither setuid root"), "{:?}", f);
-        assert!(
-            f.errors[1].contains("Unable to find 'newgidmap'"),
-            "{:?}",
-            f
-        );
+        assert_eq!(f.errors.len(), 2, "{f:?}");
+        assert!(f.errors[0].contains("neither setuid root"), "{f:?}");
+        assert!(f.errors[1].contains("Unable to find 'newgidmap'"), "{f:?}");
         Ok(())
     }
 
@@ -600,7 +584,7 @@ mod tests {
             ("https://10.0.0.1", "10.0.0.1"),
             ("", ""),
         ] {
-            assert_eq!(Rootless::proxy_host(value), host, "{}", value);
+            assert_eq!(Rootless::proxy_host(value), host, "{value}");
         }
     }
 
@@ -618,14 +602,15 @@ mod tests {
         ] {
             let mut f = Findings::default();
             Rootless::check_proxy(&mut f, "HTTPS_PROXY", value);
-            assert_eq!(f.warnings.len(), usize::from(loopback), "{}", value);
-            assert!(f.errors.is_empty());
+            assert_eq!(f.warnings.len(), usize::from(loopback), "{value}");
+            assert!(f.errors.is_empty(), "{:?}", f.errors);
         }
     }
 
     #[test]
     fn missing_controllers() {
-        assert!(Rootless::missing_controllers("cpuset cpu io memory pids").is_empty());
+        let got = Rootless::missing_controllers("cpuset cpu io memory pids");
+        assert!(got.is_empty(), "{got:?}");
         assert_eq!(
             Rootless::missing_controllers("cpu memory\n"),
             ["pids", "io"]

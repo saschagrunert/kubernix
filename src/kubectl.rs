@@ -73,10 +73,10 @@ impl Kubectl {
 
     fn check_output(args: &[&str], output: Output) -> Result<Output> {
         if !output.status.success() {
-            trace!("kubectl args: {:?}", args);
-            debug!("kubectl output: {:?}", output);
+            trace!("kubectl args: {args:?}");
+            debug!("kubectl output: {output:?}");
             match Self::error_line(&String::from_utf8_lossy(&output.stderr)) {
-                Some(line) => bail!("kubectl command failed: {}", line),
+                Some(line) => bail!("kubectl command failed: {line}"),
                 None => bail!("kubectl command failed"),
             }
         }
@@ -105,9 +105,9 @@ impl Kubectl {
     /// Wait for all pods matching a label to be ready, or until `shutdown`
     /// is set.
     pub fn wait_ready(&self, name: &str, shutdown: &AtomicBool) -> Result<()> {
-        debug!("Waiting for {} to be ready", name);
+        debug!("Waiting for {name} to be ready");
         let cancel = || shutdown.load(Ordering::Relaxed);
-        let label = format!("-l=k8s-app={}", name);
+        let label = format!("-l=k8s-app={name}");
         wait_for(
             name,
             Duration::from_secs(READINESS_TIMEOUT),
@@ -132,13 +132,13 @@ impl Kubectl {
         )
         .map_err(|e| {
             let msg = if e.is::<process::Canceled>() {
-                format!("Shutdown requested while waiting for {}", name)
+                format!("Shutdown requested while waiting for {name}")
             } else {
-                format!("Unable to wait for {} pod", name)
+                format!("Unable to wait for {name} pod")
             };
             e.context(msg)
         })?;
-        debug!("{} ready", name);
+        debug!("{name} ready");
         Ok(())
     }
 
@@ -318,7 +318,7 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(
-            format!("{:#}", err),
+            format!("{err:#}"),
             "A cluster component died unexpectedly: not found"
         );
         assert_eq!(checks.get(), 2);
@@ -410,7 +410,7 @@ mod tests {
             || bail!("not healthy"),
         )
         .unwrap_err();
-        let msg = format!("{:#}", err);
+        let msg = format!("{err:#}");
         assert!(msg.contains("Timed out after 0s"));
         assert!(msg.contains("not healthy"));
     }

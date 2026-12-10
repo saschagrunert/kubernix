@@ -45,7 +45,7 @@ impl EncryptionConfig {
                     Etcd::data_dir(config).display(),
                 )
             }
-            debug!("Encryption config is unusable: {:#}", e);
+            debug!("Encryption config is unusable: {e:#}");
             info!("Creating encryption config");
             let mut rnd = [0u8; 32];
             getrandom::fill(&mut rnd).context("Unable to generate encryption key")?;

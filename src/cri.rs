@@ -86,14 +86,10 @@ impl RuntimePaths {
                 Ok(path) => runtimes.push((runtime, path)),
                 Err(e) if runtime == default => {
                     return Err(e.context(format!(
-                        "Unable to find the default OCI runtime '{}'",
-                        runtime
+                        "Unable to find the default OCI runtime '{runtime}'"
                     )));
                 }
-                Err(e) => warn!(
-                    "Not registering the OCI runtime handler '{}': {:#}",
-                    runtime, e
-                ),
+                Err(e) => warn!("Not registering the OCI runtime handler '{runtime}': {e:#}"),
             }
         }
         Ok(runtimes)
@@ -102,7 +98,7 @@ impl RuntimePaths {
 
 /// Path of the rootless wrapper script for the given OCI runtime.
 pub fn rootless_wrapper(dir: &Path, runtime: OciRuntime) -> PathBuf {
-    dir.join(format!("{}-rootless", runtime))
+    dir.join(format!("{runtime}-rootless"))
 }
 
 /// Write a wrapper script for every OCI runtime, used as runtime path in
@@ -135,9 +131,9 @@ fn write_rootless_wrappers_with(dir: &Path, paths: &RuntimePaths, jq: &str) -> R
             .replace("__JQ_PATH__", &shell::quote(jq))
             .replace("__RUNTIME_PATH__", &shell::quote(path));
         write_if_changed(&wrapper, &script)
-            .with_context(|| format!("Unable to write {} rootless wrapper", runtime))?;
+            .with_context(|| format!("Unable to write {runtime} rootless wrapper"))?;
         fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755))
-            .with_context(|| format!("Unable to set {} rootless wrapper permissions", runtime))?;
+            .with_context(|| format!("Unable to set {runtime} rootless wrapper permissions"))?;
     }
     Ok(())
 }
@@ -255,7 +251,7 @@ pub fn write_cni_config(
     let cidr = network
         .pod_cidrs()
         .get(node as usize)
-        .with_context(|| format!("Unable to find CIDR for {}", node_name))?;
+        .with_context(|| format!("Unable to find CIDR for {node_name}"))?;
     let mut plugins = vec![json!({
         "type": "bridge",
         "bridge": network.bridge(node),
@@ -283,7 +279,7 @@ pub fn write_cni_config(
         &cni_conf_dir.join("10-bridge.conflist"),
         to_string_pretty(&json!({
             "cniVersion": "1.0.0",
-            "name": format!("kubernix-{}", node_name),
+            "name": format!("kubernix-{node_name}"),
             "plugins": plugins
         }))?
         .as_bytes(),
@@ -328,9 +324,9 @@ pub fn kill_leftover_monitors(socket: &CriSocket, node_name: &str) {
 
 /// Remove all containers and pods via crictl.
 pub fn remove_all_containers(label: &str, socket: &CriSocket, node_name: &str) -> Result<()> {
-    debug!("Removing all {} workloads on {}", label, node_name);
+    debug!("Removing all {label} workloads on {node_name}");
     remove_all_pods(OsStr::new("crictl"), socket, node_name)?;
-    debug!("All workloads removed on {}", node_name);
+    debug!("All workloads removed on {node_name}");
     Ok(())
 }
 
@@ -353,13 +349,13 @@ fn remove_all_pods(crictl: &OsStr, socket: &CriSocket, node_name: &str) -> Resul
         .context("Unable to run crictl")?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
-        debug!("crictl pods stdout ({}): {}", node_name, stdout);
+        debug!("crictl pods stdout ({node_name}): {stdout}");
         debug!(
             "crictl pods stderr ({}): {}",
             node_name,
             String::from_utf8_lossy(&output.stderr)
         );
-        bail!("crictl pods command failed ({})", node_name);
+        bail!("crictl pods command failed ({node_name})");
     }
 
     let pods: Vec<&str> = stdout.lines().filter(|x| !x.is_empty()).collect();
@@ -372,18 +368,15 @@ fn remove_all_pods(crictl: &OsStr, socket: &CriSocket, node_name: &str) -> Resul
         }
         let pending = std::mem::take(&mut failed);
         for pod in pending {
-            debug!(
-                "Removing pod {} on {} (attempt {})",
-                pod, node_name, attempt
-            );
+            debug!("Removing pod {pod} on {node_name} (attempt {attempt})");
             match command(&["rmp", "-f", pod]).output() {
                 Ok(output) if output.status.success() => {}
                 Ok(output) => {
-                    debug!("crictl rmp {} ({}): {:?}", pod, node_name, output);
+                    debug!("crictl rmp {pod} ({node_name}): {output:?}");
                     failed.push(pod);
                 }
                 Err(e) => {
-                    debug!("crictl rmp {} ({}): {}", pod, node_name, e);
+                    debug!("crictl rmp {pod} ({node_name}): {e}");
                     failed.push(pod);
                 }
             }
@@ -412,9 +405,9 @@ mod tests {
     fn find_only(available: OciRuntime) -> impl Fn(OciRuntime) -> Result<String> {
         move |r| {
             if r == available {
-                Ok(format!("/bin/{}", r))
+                Ok(format!("/bin/{r}"))
             } else {
-                bail!("{} not found", r)
+                bail!("{r} not found")
             }
         }
     }
@@ -422,7 +415,7 @@ mod tests {
     #[test]
     fn available_runtimes_all() -> Result<()> {
         let runtimes =
-            RuntimePaths::available_runtimes(OciRuntime::Crun, |r| Ok(format!("/bin/{}", r)))?;
+            RuntimePaths::available_runtimes(OciRuntime::Crun, |r| Ok(format!("/bin/{r}")))?;
         assert_eq!(
             runtimes,
             vec![
@@ -445,7 +438,7 @@ mod tests {
     fn available_runtimes_fails_on_missing_default() {
         let err = RuntimePaths::available_runtimes(OciRuntime::Runc, find_only(OciRuntime::Crun))
             .unwrap_err();
-        assert!(format!("{:#}", err).contains("default OCI runtime 'runc'"));
+        assert!(format!("{err:#}").contains("default OCI runtime 'runc'"));
     }
 
     #[test]
@@ -478,11 +471,11 @@ mod tests {
         // The longest directory whose socket still fits
         let fits = "a".repeat(MAX_SOCKET_PATH_LEN - "/nri.sock".len());
         NriPaths::new(Path::new(&fits))?;
-        let err = NriPaths::new(Path::new(&format!("{}a", fits)))
+        let err = NriPaths::new(Path::new(&format!("{fits}a")))
             .err()
             .context("expected error")?
             .to_string();
-        assert!(err.contains("NRI socket path"), "{}", err);
+        assert!(err.contains("NRI socket path"), "{err}");
         Ok(())
     }
 
@@ -511,11 +504,11 @@ mod tests {
         }
         for (runtime, path) in &paths.runtimes {
             let wrapper = rootless_wrapper(dir.path(), *runtime);
-            assert_eq!(wrapper, dir.path().join(format!("{}-rootless", runtime)));
+            assert_eq!(wrapper, dir.path().join(format!("{runtime}-rootless")));
             let script = std::fs::read_to_string(&wrapper)?;
             assert!(script.starts_with("#!/bin/sh\n"));
             assert!(script.contains("'/nix/bin/jq' --argjson"));
-            assert!(script.ends_with(&format!("exec '{}' \"$@\"\n", path)));
+            assert!(script.ends_with(&format!("exec '{path}' \"$@\"\n")));
             assert!(!script.contains("__"));
             let mode = std::fs::metadata(&wrapper)?.permissions().mode();
             assert_eq!(mode & 0o777, 0o755);
@@ -561,7 +554,7 @@ mod tests {
         for _ in 0..50 {
             match command.output() {
                 Err(e) if e.raw_os_error() == Some(nix::libc::ETXTBSY) => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
+                    std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 result => return Ok(result?),
             }
@@ -610,10 +603,10 @@ mod tests {
             fs::write(bundle.join("config.json"), config.to_string())?;
             let bundle = bundle.display().to_string();
             let output = self.run(&["create", "--bundle", &bundle, "id"])?;
-            assert!(output.status.success(), "{:?}", output);
+            assert!(output.status.success(), "{output:?}");
             assert_eq!(
                 self.runtime_args()?,
-                Some(format!("create\n--bundle\n{}\nid\n", bundle))
+                Some(format!("create\n--bundle\n{bundle}\nid\n"))
             );
             Ok(serde_json::from_str(&fs::read_to_string(
                 self.bundle().join("config.json"),
@@ -696,7 +689,7 @@ mod tests {
             return Ok(());
         };
         let output = wrapper.run(&["state", "id"])?;
-        assert!(output.status.success(), "{:?}", output);
+        assert!(output.status.success(), "{output:?}");
         assert_eq!(wrapper.runtime_args()?.as_deref(), Some("state\nid\n"));
         Ok(())
     }
@@ -735,22 +728,19 @@ mod tests {
         let socket = CriSocket::new("/kx/crio.sock".into())?;
         let err = loop {
             match remove_all_pods(crictl.as_os_str(), &socket, "node") {
-                Err(e) if format!("{:#}", e).contains("busy") => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
+                Err(e) if format!("{e:#}").contains("busy") => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 result => break result.unwrap_err(),
             }
         };
-        assert_eq!(
-            format!("{:#}", err),
-            "Unable to remove 1 of 3 pods (node): b"
-        );
+        assert_eq!(format!("{err:#}"), "Unable to remove 1 of 3 pods (node): b");
         let endpoint = socket.to_socket_string();
         let calls: Vec<String> = [
             "pods -q", "rmp -f a", "rmp -f b", "rmp -f c", "rmp -f b", "rmp -f b",
         ]
         .iter()
-        .map(|args| format!("{} --timeout=30s {}\n", endpoint, args))
+        .map(|args| format!("{endpoint} --timeout=30s {args}\n"))
         .collect();
         assert_eq!(
             fs::read_to_string(dir.path().join("crictl.calls"))?,
@@ -775,8 +765,8 @@ mod tests {
         let socket = CriSocket::new("/kx/crio.sock".into())?;
         loop {
             match remove_all_pods(crictl.as_os_str(), &socket, "node") {
-                Err(e) if format!("{:#}", e).contains("busy") => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
+                Err(e) if format!("{e:#}").contains("busy") => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 result => break result?,
             }
@@ -794,13 +784,13 @@ mod tests {
         let socket = CriSocket::new("/kx/crio.sock".into())?;
         let err = loop {
             match remove_all_pods(crictl.as_os_str(), &socket, "node") {
-                Err(e) if format!("{:#}", e).contains("busy") => {
-                    std::thread::sleep(std::time::Duration::from_millis(20))
+                Err(e) if format!("{e:#}").contains("busy") => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 result => break result.unwrap_err(),
             }
         };
-        assert!(format!("{:#}", err).contains("crictl pods command failed"));
+        assert!(format!("{err:#}").contains("crictl pods command failed"));
         Ok(())
     }
 

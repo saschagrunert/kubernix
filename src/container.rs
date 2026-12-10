@@ -155,10 +155,7 @@ impl Container {
         // The stale containers of the run directory are gone already, see
         // `remove_stale_on_start`.
         if let Err(e) = Self::remove_legacy(config, var_os("PATH").as_deref()) {
-            warn!(
-                "Unable to remove the node containers of older versions: {:#}",
-                e
-            );
+            warn!("Unable to remove the node containers of older versions: {e:#}");
         }
 
         // Check the build context before an existing image gets used, so
@@ -177,7 +174,7 @@ impl Container {
         let image = IMAGE.get_or_init(|| image);
         let runtime_args = Self::runtime_args(config)?;
         if Self::image_exists(config, &runtime_args, image) {
-            info!("Container image '{}' already exists, skipping build", image);
+            info!("Container image '{image}' already exists, skipping build");
             return Ok(());
         }
 
@@ -200,7 +197,7 @@ impl Container {
             return;
         }
         if let Err(e) = Self::remove_stale(config, var_os("PATH").as_deref()) {
-            warn!("Unable to remove stale node containers: {:#}", e);
+            warn!("Unable to remove stale node containers: {e:#}");
         }
     }
 
@@ -279,10 +276,7 @@ impl Container {
             }
             Ok(_) => error,
             Err(e) => {
-                debug!(
-                    "Unable to list the node containers of older versions: {:#}",
-                    e
-                );
+                debug!("Unable to list the node containers of older versions: {e:#}");
                 error
             }
         }
@@ -304,7 +298,7 @@ impl Container {
     /// 1.0, which are exactly `kubernix-node-<n>`. Docker separates
     /// multiple names of a container by commas.
     fn legacy_names(list: &str) -> Vec<String> {
-        let prefix = format!("{}-node-", NAME_PREFIX);
+        let prefix = format!("{NAME_PREFIX}-node-");
         let mut names: Vec<String> = list
             .split(|c: char| c.is_whitespace() || c == ',')
             .filter(|name| {
@@ -440,7 +434,7 @@ impl Container {
     /// and files of a minimal root file system, since everything else gets
     /// mounted from the host.
     fn import_image(config: &Config, policy_json: &Path, image: &str) -> Result<()> {
-        info!("Creating container image '{}'", image);
+        info!("Creating container image '{image}'");
         let mut args = if Podman::is_configured(config) {
             Podman::signature_args(config, "import", policy_json)?
         } else {
@@ -465,7 +459,7 @@ impl Container {
     fn rootfs() -> Vec<u8> {
         let mut archive = vec![];
         for (path, mode) in ROOTFS_DIRS {
-            Self::tar_entry(&mut archive, &format!("{}/", path), mode, b'5', b"");
+            Self::tar_entry(&mut archive, &format!("{path}/"), mode, b'5', b"");
         }
         for (path, content) in ROOTFS_FILES {
             Self::tar_entry(&mut archive, path, 0o644, b'0', content.as_bytes());
@@ -482,7 +476,7 @@ impl Container {
             header[offset..offset + value.len()].copy_from_slice(value);
         };
         field(0, path.as_bytes());
-        field(100, format!("{:07o}\0", mode).as_bytes());
+        field(100, format!("{mode:07o}\0").as_bytes());
         field(108, b"0000000\0");
         field(116, b"0000000\0");
         field(124, format!("{:011o}\0", content.len()).as_bytes());
@@ -494,7 +488,7 @@ impl Container {
         field(265, b"root");
         field(297, b"root");
         let checksum: u32 = header.iter().map(|b| u32::from(*b)).sum();
-        header[148..156].copy_from_slice(format!("{:06o}\0 ", checksum).as_bytes());
+        header[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
         archive.extend_from_slice(&header);
         archive.extend_from_slice(content);
         archive.resize(archive.len().next_multiple_of(512), 0);
@@ -526,8 +520,8 @@ impl Container {
         Self::remove(config, &runtime_args, &name);
 
         // Prepare the arguments
-        let arg_hostname = &format!("--hostname={}", container_name);
-        let arg_name = &format!("--name={}", name);
+        let arg_hostname = &format!("--hostname={container_name}");
+        let arg_name = &format!("--name={name}");
         let arg_label_root = &format!("--label={}={}", ROOT_LABEL, System::root_id(config.root()));
         let arg_label_path = &format!("--label={}={}", ROOT_PATH_LABEL, config.root().display());
         let arg_volume_root = &Self::volume_arg(config.root().display());
@@ -537,7 +531,7 @@ impl Container {
             System::find_executable(process_name)?.display()
         );
         let mut arg_env = Self::env_args();
-        arg_env.extend(env.iter().map(|(k, v)| format!("--env={}={}", k, v)));
+        arg_env.extend(env.iter().map(|(k, v)| format!("--env={k}={v}")));
         let arg_ca_bundle = Self::ca_bundle_args();
         let arg_registry = Self::registry_args();
         let mut args_vec = vec![
@@ -588,7 +582,7 @@ impl Container {
         args_vec.extend(args);
 
         // Start the process
-        trace!("Container runtime start args: {:?}", args_vec);
+        trace!("Container runtime start args: {args_vec:?}");
         Process::start(dir, identifier, config.container_runtime(), &args_vec)
     }
 
@@ -607,7 +601,7 @@ impl Container {
     }
 
     fn volume_arg<T: Display>(volume: T) -> String {
-        format!("--volume={v}:{v}", v = volume)
+        format!("--volume={volume}:{volume}")
     }
 
     /// The environment of the node containers. The processes run from the
@@ -625,13 +619,13 @@ impl Container {
         F: Fn(&str) -> Option<String>,
     {
         get("PATH")
-            .map(|path| format!("--env=PATH={}", path))
+            .map(|path| format!("--env=PATH={path}"))
             .into_iter()
             .chain(
                 PROXY_VARS
                     .iter()
                     .filter(|key| get(key).is_some())
-                    .map(|key| format!("--env={}", key)),
+                    .map(|key| format!("--env={key}")),
             )
             .collect()
     }
@@ -666,7 +660,7 @@ impl Container {
             }
         }
         if auth_file.is_some() {
-            args.push(format!("--env={}", REGISTRY_AUTH_FILE));
+            args.push(format!("--env={REGISTRY_AUTH_FILE}"));
         }
         args
     }
@@ -690,7 +684,7 @@ impl Container {
     {
         let bundle = get("SSL_CERT_FILE")
             .into_iter()
-            .chain(SYSTEM_CA_BUNDLES.iter().map(|b| b.to_string()))
+            .chain(SYSTEM_CA_BUNDLES.iter().map(ToString::to_string))
             .chain(get("NIX_SSL_CERT_FILE"))
             .find_map(|bundle| resolve(Path::new(&bundle)));
         match bundle {
@@ -724,7 +718,7 @@ impl Container {
         args_vec.extend(args);
 
         // Run as usual process
-        trace!("Container runtime exec args: {:?}", args_vec);
+        trace!("Container runtime exec args: {args_vec:?}");
         Process::start(dir, identifier, config.container_runtime(), &args_vec)
     }
 
@@ -905,7 +899,7 @@ impl Container {
             .with_context(|| format!("Unable to read build context '{}'", dir.display()))?
             .collect::<Result<Vec<_>, _>>()
             .with_context(|| format!("Unable to read build context '{}'", dir.display()))?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             let path = entry.path();
             // Symbolic links are not followed, like by the build
@@ -955,7 +949,7 @@ impl Container {
             .with_context(|| format!("Unable to read build context '{}'", dir.display()))?
             .collect::<Result<Vec<_>, _>>()
             .with_context(|| format!("Unable to read build context '{}'", dir.display()))?;
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             let path = entry.path();
             if path == exclude {
@@ -1014,12 +1008,12 @@ impl Container {
                 return;
             }
             Err(e) => {
-                debug!("Unable to list container images: {}", e);
+                debug!("Unable to list container images: {e}");
                 return;
             }
         };
         for old in Self::stale_images(&String::from_utf8_lossy(&output.stdout), image) {
-            debug!("Removing old container image '{}'", old);
+            debug!("Removing old container image '{old}'");
             Self::run_quietly(config.container_runtime(), runtime_args, &["rmi", &old]);
         }
     }
@@ -1035,7 +1029,7 @@ impl Container {
             .map(str::trim)
             .filter(|line| {
                 line.rsplit_once(':').is_some_and(|(r, tag)| {
-                    (r == repo || r.ends_with(&format!("/{}", repo)))
+                    (r == repo || r.ends_with(&format!("/{repo}")))
                         && tag.starts_with(prefix)
                         && Some(tag) != current
                 })
@@ -1077,7 +1071,7 @@ impl NodeContainer {
         }
         self.removed = true;
         let name = &self.name;
-        debug!("Removing node container {}", name);
+        debug!("Removing node container {name}");
         Container::run_quietly(
             &self.runtime,
             &self.runtime_args,
@@ -1192,30 +1186,29 @@ mod tests {
         let hint = Container::legacy_hint("podman", &names);
         assert!(
             hint.contains("(kubernix-node-0, kubernix-node-1)"),
-            "{}",
-            hint
+            "{hint}"
         );
         assert!(
             hint.ends_with("remove them with: podman rm -f kubernix-node-0 kubernix-node-1"),
-            "{}",
-            hint
+            "{hint}"
         );
 
         // Not for single node or rootless clusters
         let error = || anyhow::anyhow!("Port 6443 is already in use");
         let mut c = crate::config::tests::parse(&["--nodes=1"])?;
         let e = Container::explain_port_conflict(&c, error());
-        assert_eq!(format!("{:#}", e), "Port 6443 is already in use");
+        assert_eq!(format!("{e:#}"), "Port 6443 is already in use");
         c = crate::config::tests::parse(&["--nodes=2"])?;
         c.set_rootless(true);
         let e = Container::explain_port_conflict(&c, error());
-        assert_eq!(format!("{:#}", e), "Port 6443 is already in use");
+        assert_eq!(format!("{e:#}"), "Port 6443 is already in use");
         Ok(())
     }
 
     #[test]
     fn legacy_names_match_exactly() {
-        assert!(Container::legacy_names("").is_empty());
+        let got = Container::legacy_names("");
+        assert!(got.is_empty(), "{got:?}");
         assert_eq!(
             Container::legacy_names(
                 "kubernix-node-10\nkubernix-node-2,alias\nkubernix-node-2\n\
@@ -1231,7 +1224,7 @@ mod tests {
         assert_eq!(Container::stderr_tail(b""), "");
         assert_eq!(Container::stderr_tail(b"\n  \n"), "");
         assert_eq!(Container::stderr_tail(b"a\n\nb  \n"), ":\na\nb");
-        let long: String = (0..30).map(|i| format!("line {}\n", i)).collect();
+        let long: String = (0..30).map(|i| format!("line {i}\n")).collect();
         let tail = Container::stderr_tail(long.as_bytes());
         assert!(tail.starts_with(":\nline 10\n"));
         assert!(tail.ends_with("line 29"));
@@ -1250,13 +1243,12 @@ mod tests {
             "Unable to run",
         )
         .unwrap_err();
-        let err = format!("{:#}", err);
+        let err = format!("{err:#}");
         assert!(
             err.starts_with("Unable to run (exit: exit status: 3):"),
-            "{}",
-            err
+            "{err}"
         );
-        assert!(err.ends_with("first\nlast"), "{}", err);
+        assert!(err.ends_with("first\nlast"), "{err}");
 
         Container::run_with_output(&c, Command::new("sh").args(["-c", "cat"]), Some(b"x"), "")?;
         Container::run_with_output(&c, &mut Command::new("true"), None, "")?;
@@ -1367,7 +1359,8 @@ mod tests {
 
         // Outside of the context
         let (_other, other, _, _) = build_context("unused")?;
-        assert!(Container::exclude_root_args(&config, &other)?.is_empty());
+        let got = Container::exclude_root_args(&config, &other)?;
+        assert!(got.is_empty(), "{got:?}");
 
         fs::write(context.join(".dockerignore"), "*.log\n!keep.log")?;
         let args = Container::exclude_root_args(&config, &context)?;
@@ -1439,7 +1432,8 @@ mod tests {
         // A context without run roots
         fs::remove_dir_all(context.join("x"))?;
         fs::remove_dir_all(&root)?;
-        assert!(Container::exclude_root_args(&other_config, &context)?.is_empty());
+        let got = Container::exclude_root_args(&other_config, &context)?;
+        assert!(got.is_empty(), "{got:?}");
         Ok(())
     }
 
@@ -1546,7 +1540,8 @@ mod tests {
                 "localhost/kubernix:base-0000000000000001",
             ]
         );
-        assert!(Container::stale_images("", "kubernix:base-1").is_empty());
+        let got = Container::stale_images("", "kubernix:base-1");
+        assert!(got.is_empty(), "{got:?}");
     }
 
     fn lookup<'a>(vars: &'a [(&str, &str)]) -> impl Fn(&str) -> Option<String> + 'a {
@@ -1559,7 +1554,8 @@ mod tests {
 
     #[test]
     fn env_args_forward_path_and_proxies() {
-        assert!(Container::env_args_from(lookup(&[])).is_empty());
+        let got = Container::env_args_from(lookup(&[]));
+        assert!(got.is_empty(), "{got:?}");
         assert_eq!(
             Container::env_args_from(lookup(&[("PATH", "/bin")])),
             vec!["--env=PATH=/bin"]
@@ -1580,7 +1576,8 @@ mod tests {
         let exists = |files: &'static [&'static str]| {
             move |p: &Path| files.iter().any(|f| Path::new(f) == p)
         };
-        assert!(Container::registry_args_from(lookup(&[]), exists(&[])).is_empty());
+        let got = Container::registry_args_from(lookup(&[]), exists(&[]));
+        assert!(got.is_empty(), "{got:?}");
         assert_eq!(
             Container::registry_args_from(
                 lookup(&[]),
@@ -1608,20 +1605,16 @@ mod tests {
                 "--env=REGISTRY_AUTH_FILE",
             ]
         );
-        assert!(
-            Container::registry_args_from(
-                lookup(&[(REGISTRY_AUTH_FILE, "/etc/missing.json")]),
-                exists(&[])
-            )
-            .is_empty()
+        let got = Container::registry_args_from(
+            lookup(&[(REGISTRY_AUTH_FILE, "/etc/missing.json")]),
+            exists(&[]),
         );
-        assert!(
-            Container::registry_args_from(
-                lookup(&[(REGISTRY_AUTH_FILE, "auth.json")]),
-                exists(&["auth.json"])
-            )
-            .is_empty()
+        assert!(got.is_empty(), "{got:?}");
+        let got = Container::registry_args_from(
+            lookup(&[(REGISTRY_AUTH_FILE, "auth.json")]),
+            exists(&["auth.json"]),
         );
+        assert!(got.is_empty(), "{got:?}");
     }
 
     fn ca_bundle_args(vars: &[(&str, &str)], files: &[(&str, &str)]) -> Vec<String> {
@@ -1692,7 +1685,8 @@ mod tests {
             ),
             vec!["--env=SSL_CERT_FILE=/nix/store/c/ca.crt"]
         );
-        assert!(ca_bundle_args(&[], &[]).is_empty());
+        let got = ca_bundle_args(&[], &[]);
+        assert!(got.is_empty(), "{got:?}");
     }
 
     #[test]

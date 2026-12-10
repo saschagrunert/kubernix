@@ -63,14 +63,14 @@ impl Logger {
             Self::write(
                 format,
                 &Record::builder()
-                    .args(format_args!("{}", line))
+                    .args(format_args!("{line}"))
                     .level(Level::Error)
                     .target(module_path!())
                     .build(),
-            )
+            );
         };
         match Self::settings().map(|s| s.format) {
-            Some(LogFormat::Json) => write(LogFormat::Json, &format!("{:#}", error)),
+            Some(LogFormat::Json) => write(LogFormat::Json, &format!("{error:#}")),
             Some(LogFormat::Text) => {
                 for line in Self::error_lines(error) {
                     write(LogFormat::Text, &line);
@@ -78,7 +78,7 @@ impl Logger {
             }
             None => {
                 for line in Self::error_lines(error) {
-                    writeln!(stderr(), "[ERROR] {}", line).ok();
+                    writeln!(stderr(), "[ERROR] {line}").ok();
                 }
             }
         }
@@ -91,7 +91,7 @@ impl Logger {
             .enumerate()
             .map(|(i, cause)| match i {
                 0 => cause.to_string(),
-                i => format!("  {}: {}", i, cause),
+                i => format!("  {i}: {cause}"),
             })
             .collect()
     }
@@ -165,10 +165,10 @@ impl Logger {
                 if level == Level::Info {
                     pb.inc(1);
                 }
-                writeln!(stderr(), "{}", msg).ok();
+                writeln!(stderr(), "{msg}").ok();
             }
         } else {
-            writeln!(stderr(), "{}", msg).ok();
+            writeln!(stderr(), "{msg}").ok();
         }
     }
 }

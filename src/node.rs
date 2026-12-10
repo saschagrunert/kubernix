@@ -22,7 +22,7 @@ impl Node {
     /// Retrieve the raw node name
     pub fn raw(number: u8) -> String {
         const PREFIX: &str = "node";
-        format!("{}-{}", PREFIX, number)
+        format!("{PREFIX}-{number}")
     }
 }
 

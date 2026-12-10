@@ -66,7 +66,7 @@ impl ApiServer {
         // Network::advertise_address.
         let advertise = network
             .advertise_address()?
-            .map(|ip| format!("--advertise-address={}", ip));
+            .map(|ip| format!("--advertise-address={ip}"));
         let args: &[&str] = &[
             // Like kubeadm and kind, workloads like node agents need it.
             "--allow-privileged=true",
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(strings(&rule["verbs"]), ["*"]);
         let resources = strings(&rule["resources"]);
         for resource in ["nodes/proxy", "nodes/stats", "nodes/log", "nodes/metrics"] {
-            assert!(resources.iter().any(|r| r == resource), "{}", resource);
+            assert!(resources.iter().any(|r| r == resource), "{resource}");
         }
 
         // The user of the kubelet client certificate of the API server

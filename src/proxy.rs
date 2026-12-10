@@ -91,8 +91,7 @@ impl Proxy {
             ),
             Err(e) => warn!(
                 "Unable to run 'kube-proxy --cleanup', the kube-proxy rules may need \
-                 manual cleanup: {}",
-                e
+                 manual cleanup: {e}"
             ),
         }
     }

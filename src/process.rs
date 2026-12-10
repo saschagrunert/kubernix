@@ -177,7 +177,7 @@ impl Snapshot {
                 .and_then(|content| write_unsynced(&self.file, &content))
         };
         if let Err(e) = result {
-            debug!("Unable to save process groups: {:#}", e);
+            debug!("Unable to save process groups: {e:#}");
         }
     }
 }
@@ -263,7 +263,7 @@ fn kill_leftovers(file: &Path) {
             let deadline = Instant::now() + KILL_TIMEOUT;
             for (pid, start) in killed {
                 if !wait_group_exit(pid, start, deadline) {
-                    warn!("Leftover process group {} did not exit after SIGKILL", pid);
+                    warn!("Leftover process group {pid} did not exit after SIGKILL");
                 }
             }
         }
@@ -314,10 +314,10 @@ fn kill_groups(groups: &[(i32, Option<u64>)]) -> Vec<(i32, Option<u64>)> {
     let mut killed = vec![];
     for (pid, start) in groups {
         if reused(*pid, *start) {
-            debug!("Skipping process group {}, its PID got reused", pid);
+            debug!("Skipping process group {pid}, its PID got reused");
             continue;
         }
-        debug!("Killing process group {}", pid);
+        debug!("Killing process group {pid}");
         if kill(Pid::from_raw(-pid), Signal::SIGKILL).is_ok() {
             killed.push((*pid, *start));
         }
@@ -466,7 +466,7 @@ fn scan_processes(predicate: impl Fn(&[u8]) -> bool) -> Vec<(i32, u64)> {
     entries
         .flatten()
         .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
-        .filter(|pid| fs::read(format!("/proc/{}/cmdline", pid)).is_ok_and(|c| predicate(&c)))
+        .filter(|pid| fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| predicate(&c)))
         .filter_map(|pid| Some((pid, ProcStat::read(pid)?.start_time)))
         .collect()
 }
@@ -542,7 +542,7 @@ pub(crate) struct ProcStat {
 impl ProcStat {
     /// Read the stat of the process, if it exists.
     pub fn read(pid: i32) -> Option<Self> {
-        Self::parse(&fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?)
+        Self::parse(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
     }
 
     /// Parse the content of `/proc/<pid>/stat`. The command name may
@@ -652,7 +652,7 @@ impl Process {
         if command.is_empty() {
             bail!("No valid command provided")
         }
-        info!("Starting {}", identifier);
+        info!("Starting {identifier}");
 
         // Write the executed command into the dir
         create_dir_all(dir).context("Unable to create process directory")?;
@@ -702,11 +702,11 @@ impl Process {
         }
         let mut child = cmd
             .spawn()
-            .with_context(|| format!("Unable to start process '{}' ({})", identifier, command))?;
+            .with_context(|| format!("Unable to start process '{identifier}' ({command})"))?;
         let Ok(pid) = i32::try_from(child.id()) else {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("PID of process '{}' exceeds i32 range", identifier)
+            bail!("PID of process '{identifier}' exceeds i32 range")
         };
         // The child is not reaped before the watcher waits for it, so its
         // stat is the one of the started process
@@ -724,15 +724,15 @@ impl Process {
             let status = child.wait();
 
             if watch_flags.stopping.load(Ordering::SeqCst) {
-                info!("{} stopped", n);
+                info!("{n} stopped");
             } else {
-                error!("{} ({}) died unexpectedly", n, c);
+                error!("{n} ({c}) died unexpectedly");
                 Self::dump_log_tail(&lf, &n);
                 watch_flags.died.store(true, Ordering::SeqCst);
             }
             match status {
-                Ok(status) => debug!("{} ({}) {}", n, c, status),
-                Err(e) => debug!("Unable to wait for {} ({}): {}", n, c, e),
+                Ok(status) => debug!("{n} ({c}) {status}"),
+                Err(e) => debug!("Unable to wait for {n} ({c}): {e}"),
             }
         });
 
@@ -859,9 +859,9 @@ impl Process {
         if let Ok(content) = fs::read_to_string(log_file) {
             let lines: Vec<&str> = content.lines().collect();
             let start = lines.len().saturating_sub(20);
-            error!("Last log lines of {}:", name);
+            error!("Last log lines of {name}:");
             for line in &lines[start..] {
-                error!("  {}", line);
+                error!("  {line}");
             }
         }
     }
@@ -1083,7 +1083,7 @@ mod tests {
         set_cancel(Arc::clone(&flag));
         let err = p.wait_ready("never").unwrap_err();
         flag.store(false, Ordering::SeqCst);
-        assert!(err.is::<Canceled>(), "{:#}", err);
+        assert!(err.is::<Canceled>(), "{err:#}");
         p.stop()?;
         Ok(())
     }
@@ -1269,7 +1269,7 @@ mod tests {
             start.elapsed() > Duration::from_millis(200)
         })
         .unwrap_err();
-        assert!(err.is::<Canceled>(), "{:#}", err);
+        assert!(err.is::<Canceled>(), "{err:#}");
         assert!(start.elapsed() < Duration::from_secs(5));
     }
 
@@ -1285,7 +1285,8 @@ mod tests {
         let pid = i32::try_from(child.id())?;
         let found = find_processes(&sh, &marker);
         assert_eq!(found.iter().map(|(p, _)| *p).collect::<Vec<_>>(), [pid]);
-        assert!(find_processes(Path::new("/other"), &marker).is_empty());
+        let got = find_processes(Path::new("/other"), &marker);
+        assert!(got.is_empty(), "{got:?}");
 
         signal_processes(&found, Signal::SIGKILL);
         kill(Pid::from_raw(-pid), Signal::SIGKILL).ok();

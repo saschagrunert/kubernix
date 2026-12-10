@@ -60,7 +60,7 @@ impl State {
             Some(t) if signal != SIGHUP && now.saturating_duration_since(t) >= DUPLICATE_WINDOW => {
                 self.forced.store(true, Ordering::SeqCst);
             }
-            Some(_) => debug!("Ignoring signal {}, it does not force quit", signal),
+            Some(_) => debug!("Ignoring signal {signal}, it does not force quit"),
         }
     }
 }

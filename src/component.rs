@@ -107,7 +107,7 @@ impl ComponentRegistry {
                     .components
                     .iter()
                     .filter(|c| c.phase() == phase)
-                    .map(|c| c.as_ref())
+                    .map(AsRef::as_ref)
                     .collect();
                 (phase, group)
             })
@@ -204,8 +204,8 @@ impl ComponentRegistry {
         for result in results {
             match result {
                 Ok(p) => group.push(p),
-                Err(e) if e.is::<Canceled>() => debug!("{:#}", e),
-                Err(e) => failures.push(format!("{:#}", e)),
+                Err(e) if e.is::<Canceled>() => debug!("{e:#}"),
+                Err(e) => failures.push(format!("{e:#}")),
             }
         }
         (group, failures)
@@ -315,13 +315,14 @@ mod tests {
 
         let (group, failures) = ComponentRegistry::start_phase(&[&a, &a], start_fake);
         assert_eq!(group.len(), 2);
-        assert!(failures.is_empty());
+        assert!(failures.is_empty(), "{failures:?}");
     }
 
     #[test]
     fn empty_registry() {
         let reg = ComponentRegistry::new();
-        assert!(reg.by_phase().is_empty());
+        let got = reg.by_phase();
+        assert!(got.is_empty(), "{} phases", got.len());
     }
 
     #[test]

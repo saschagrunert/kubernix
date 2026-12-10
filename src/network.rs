@@ -122,11 +122,7 @@ impl Network {
                 return Ok(prefix);
             }
         }
-        bail!(
-            "Cluster CIDR /{} is too small to fit {} pod CIDRs",
-            cluster_prefix,
-            nodes,
-        )
+        bail!("Cluster CIDR /{cluster_prefix} is too small to fit {nodes} pod CIDRs")
     }
 
     /// Split the parent CIDR in halves: the first one is the cluster CIDR,
@@ -136,7 +132,7 @@ impl Network {
     fn layout(cidr: Ipv4Network, nodes: u8) -> Result<Layout> {
         let half = cidr.prefix() + 1;
         if half > SUBNET_MAX_PREFIX {
-            bail!("CIDR {} is too small to be split up", cidr)
+            bail!("CIDR {cidr} is too small to be split up")
         }
         let cluster_cidr = Ipv4Network::new(cidr.network(), half)?;
         let service_cidr = Ipv4Network::new(
@@ -179,7 +175,7 @@ impl Network {
         debug!("Using cluster CIDR {}", layout.cluster_cidr);
         debug!("Using service CIDR {}", layout.service_cidr);
         for (node, cidr) in layout.pod_cidrs.iter().enumerate() {
-            debug!("Using pod ({}) CIDR {}", node, cidr);
+            debug!("Using pod ({node}) CIDR {cidr}");
         }
 
         // Set the rest of the networking related adresses and paths
@@ -218,7 +214,7 @@ impl Network {
             mac.push(':');
             mac.push_str(&id[i..i + 2]);
         }
-        format!("{}:{:02x}", mac, node)
+        format!("{mac}:{node:02x}")
     }
 
     /// Whether the interface is a CNI bridge of any kubernix cluster.
@@ -245,10 +241,10 @@ impl Network {
         let cidr = self
             .pod_cidrs
             .get(usize::from(node))
-            .with_context(|| format!("Unable to find the pod CIDR of node {}", node))?;
+            .with_context(|| format!("Unable to find the pod CIDR of node {node}"))?;
         let ip = cidr
             .nth(1)
-            .with_context(|| format!("Unable to retrieve the gateway of pod CIDR {}", cidr))?;
+            .with_context(|| format!("Unable to retrieve the gateway of pod CIDR {cidr}"))?;
         Ok(Ipv4Network::new(ip, cidr.prefix())?)
     }
 
@@ -347,7 +343,7 @@ impl Network {
         {
             Ok(o) => o,
             Err(e) => {
-                debug!("Unable to list the bridge addresses: {}", e);
+                debug!("Unable to list the bridge addresses: {e}");
                 return;
             }
         };
@@ -392,10 +388,7 @@ impl Network {
         // MAC address of its ports and drops to zero once the last port
         // leaves, which makes the ARP entries of the pods stale.
         let mac = self.bridge_mac(node);
-        debug!(
-            "Creating bridge {} with address {} and MAC address {}",
-            name, gateway, mac
-        );
+        debug!("Creating bridge {name} with address {gateway} and MAC address {mac}");
         for args in [
             &["link", "add", &name, "address", &mac, "type", "bridge"][..],
             &["addr", "add", &gateway, "dev", &name],
@@ -432,7 +425,7 @@ impl Network {
         ];
         for node in 0..nodes {
             let offset = u16::from(node);
-            let kubelet = format!("the kubelet of node {}", node);
+            let kubelet = format!("the kubelet of node {node}");
             addresses.push(((any, KUBELET_PORT_BASE + offset).into(), kubelet.clone()));
             addresses.push(((localhost, HEALTHZ_PORT_BASE + offset).into(), kubelet));
         }
@@ -443,10 +436,10 @@ impl Network {
     /// the cluster of another run root, before changing the system.
     pub fn check_ports(&self, nodes: u8) -> Result<()> {
         for (address, name) in self.listen_addresses(nodes) {
-            match Self::port_in_use(address, &format!("of {}", name)) {
+            match Self::port_in_use(address, &format!("of {name}")) {
                 Ok(None) => {}
                 Ok(Some(message)) => bail!(message),
-                Err(e) => debug!("Unable to check the address {}: {}", address, e),
+                Err(e) => debug!("Unable to check the address {address}: {e}"),
             }
         }
         Ok(())
@@ -474,9 +467,7 @@ impl Network {
     /// which pods cannot reach, so its configuration with the upstream
     /// servers is used instead, like kubeadm does.
     pub fn resolv_conf() -> PathBuf {
-        let stub = read_to_string(RESOLV_CONF)
-            .map(|x| Self::has_loopback_nameserver(&x))
-            .unwrap_or_default();
+        let stub = read_to_string(RESOLV_CONF).is_ok_and(|x| Self::has_loopback_nameserver(&x));
         if stub && Path::new(SYSTEMD_RESOLV_CONF).exists() {
             SYSTEMD_RESOLV_CONF.into()
         } else {
@@ -582,9 +573,8 @@ impl Network {
         }
         for route in Self::overlapping_routes(&String::from_utf8(cmd.stdout)?, cidr, own) {
             warn!(
-                "Overlapping IP route {} detected ({}: {}), \
+                "Overlapping IP route {route} detected ({name}: {cidr}), \
                  the cluster may not work as expected",
-                route, name, cidr,
             );
         }
         Ok(())
@@ -648,12 +638,12 @@ impl Bridges {
         {
             Ok(o) => o,
             Err(e) => {
-                debug!("Unable to list the bridges: {}", e);
+                debug!("Unable to list the bridges: {e}");
                 return;
             }
         };
         for name in Self::names(&String::from_utf8_lossy(&output.stdout), &self.prefix) {
-            debug!("Removing bridge {}", name);
+            debug!("Removing bridge {name}");
             Self::delete(&name);
         }
     }
@@ -665,7 +655,7 @@ impl Bridges {
             .output()
         {
             Ok(o) if o.status.success() => {}
-            _ => warn!("Unable to remove bridge {}, may need manual cleanup", name),
+            _ => warn!("Unable to remove bridge {name}, may need manual cleanup"),
         }
     }
 
@@ -784,11 +774,8 @@ impl NatExemption {
     fn remove_stale(keep: Option<Ipv4Network>, comment: &str) -> Result<()> {
         let args = ["-w", "-t", "nat", "-S", "POSTROUTING"].map(String::from);
         let (_, rules) = Self::iptables(&args)?;
-        for (cidr, comment) in Self::stale_rules(&rules, keep, comment, |x| x.exists()) {
-            debug!(
-                "Removing stale NAT exemption rule for CIDR {} ({})",
-                cidr, comment
-            );
+        for (cidr, comment) in Self::stale_rules(&rules, keep, comment, Path::exists) {
+            debug!("Removing stale NAT exemption rule for CIDR {cidr} ({comment})");
             Self::iptables(&Self::args(cidr, &comment, "-D"))?;
         }
         Ok(())
@@ -805,7 +792,7 @@ impl NatExemption {
     where
         F: Fn(&Path) -> bool,
     {
-        let prefix = format!("{} ", MASQUERADE_COMMENT);
+        let prefix = format!("{MASQUERADE_COMMENT} ");
         rules
             .lines()
             .filter(|l| l.ends_with(" -j RETURN"))
@@ -867,7 +854,7 @@ pub mod tests {
         assert!(!l.cluster_cidr.overlaps(l.service_cidr));
         assert!(l.service_cidr.prefix() >= SERVICE_CIDR_MIN_PREFIX);
         for (i, pod) in l.pod_cidrs.iter().enumerate() {
-            assert_eq!(pod.ip(), pod.network(), "pod CIDR {} has host bits", pod);
+            assert_eq!(pod.ip(), pod.network(), "pod CIDR {pod} has host bits");
             assert!(
                 l.cluster_cidr.is_supernet_of(*pod),
                 "pod CIDR {} not in cluster CIDR {}",
@@ -875,7 +862,7 @@ pub mod tests {
                 l.cluster_cidr
             );
             for other in &l.pod_cidrs[i + 1..] {
-                assert!(!pod.overlaps(*other), "{} overlaps {}", pod, other);
+                assert!(!pod.overlaps(*other), "{pod} overlaps {other}");
             }
         }
         Ok(())
@@ -1139,7 +1126,7 @@ pub mod tests {
             "kxe40c292.0",
             "eth0",
         ] {
-            assert!(!Network::is_bridge(name), "{}", name);
+            assert!(!Network::is_bridge(name), "{name}");
         }
         Ok(())
     }
@@ -1177,7 +1164,8 @@ pub mod tests {
         c.set_rootless(true);
         let n = Network::new(&c)?;
         assert_eq!(n.node_ip(0)?, None);
-        assert!(n.node_ips()?.is_empty());
+        let got = n.node_ips()?;
+        assert!(got.is_empty(), "{got:?}");
         Ok(())
     }
 
@@ -1207,10 +1195,9 @@ pub mod tests {
                 "Port {} of etcd is already in use. ",
                 address.port()
             )),
-            "{}",
-            message
+            "{message}"
         );
-        assert!(message.contains("kubernix stop --root"), "{}", message);
+        assert!(message.contains("kubernix stop --root"), "{message}");
         // Another test may bind the port once it is free again, so check
         // another loopback address while the listener still holds it: no
         // other socket can bind the port on all addresses meanwhile.
@@ -1229,12 +1216,8 @@ pub mod tests {
             return Ok(());
         };
         let err = n.check_ports(1).unwrap_err().to_string();
-        assert!(
-            err.contains("Port 2379 of etcd is already in use"),
-            "{}",
-            err
-        );
-        assert!(err.contains("kubernix status --root"), "{}", err);
+        assert!(err.contains("Port 2379 of etcd is already in use"), "{err}");
+        assert!(err.contains("kubernix status --root"), "{err}");
         Ok(())
     }
 

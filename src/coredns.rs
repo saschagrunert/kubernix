@@ -115,7 +115,7 @@ mod tests {
     fn kind<'a>(docs: &'a [Value], kind: &str) -> &'a Value {
         docs.iter()
             .find(|d| d["kind"].as_str() == Some(kind))
-            .unwrap_or_else(|| panic!("no {} in the manifest", kind))
+            .unwrap_or_else(|| panic!("no {kind} in the manifest"))
     }
 
     fn container(docs: &[Value]) -> &Value {
@@ -130,7 +130,7 @@ mod tests {
             .unwrap()
             .iter()
             .find(|e| e["name"].as_str() == Some(name))
-            .unwrap_or_else(|| panic!("no env {}", name))
+            .unwrap_or_else(|| panic!("no env {name}"))
     }
 
     fn corefile(docs: &[Value]) -> &str {

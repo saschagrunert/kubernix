@@ -123,7 +123,7 @@ impl Podman {
             log_level.to_string()
         };
         let mut args = vec![
-            format!("--log-level={}", log_level),
+            format!("--log-level={log_level}"),
             format!("--runtime={}", crun.display()),
             "--cgroup-manager=cgroupfs".into(),
             "--events-backend=none".into(),
@@ -165,7 +165,7 @@ mod tests {
             for _ in 0..50 {
                 match std::process::Command::new(&file).output() {
                     Err(e) if e.raw_os_error() == Some(nix::libc::ETXTBSY) => {
-                        std::thread::sleep(std::time::Duration::from_millis(20))
+                        std::thread::sleep(std::time::Duration::from_millis(20));
                     }
                     result => {
                         result?;
