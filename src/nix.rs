@@ -19,6 +19,7 @@ use anyhow::{Context, Result, bail};
 use log::{debug, info, warn};
 use std::{
     env::{current_exe, var},
+    ffi::OsStr,
     fs::{self, File, OpenOptions, create_dir_all},
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
     path::{Path, PathBuf},
@@ -49,9 +50,6 @@ impl Nix {
     /// environment.
     const PROFILE_LOCK: &'static str = "nix-profile.lock";
 
-    /// The `.dockerignore` content of older versions.
-    const DOCKERIGNORE: &'static str = "nix/.git\n";
-
     /// The experimental features which every Nix invocation enables, since
     /// `sudo` drops `NIX_CONFIG` and root may not use the `nix.conf` of the
     /// user.
@@ -71,12 +69,10 @@ impl Nix {
         if Self::write_files(&dir, &Self::render_files(&config)?)? {
             debug!("Nix environment written to '{}'", dir.display());
         }
-        Self::remove_leftovers(config.root())?;
 
         // Run the shell, forwarding all config options
         let exe = current_exe()?.display().to_string();
         let args = Self::stage_args(&config, &exe);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
 
         let mut cmd = Self::command(&config, &args)?;
         Config::remove_option_env(&mut cmd);
@@ -181,13 +177,13 @@ impl Nix {
     ///
     /// Each element in `args` is passed as a separate OS argument to
     /// `nix develop --command`, avoiding shell interpretation.
-    pub fn exec(config: &Config, args: &[&str]) -> Result<()> {
+    pub fn exec(config: &Config, args: &[impl AsRef<OsStr>]) -> Result<()> {
         Err(Self::command(config, args)?.exec()).context("Unable to run nix develop")
     }
 
     /// The command which runs `args` inside the nix develop shell, which
     /// creates the cached environment if needed.
-    pub fn command(config: &Config, args: &[&str]) -> Result<Command> {
+    pub fn command(config: &Config, args: &[impl AsRef<OsStr>]) -> Result<Command> {
         let nix = Self::executable()?;
         let profile = Self::profile(config, &nix)?;
 
@@ -432,24 +428,6 @@ impl Nix {
         Ok(true)
     }
 
-    /// Remove the git repository of the Nix environment and its
-    /// `.dockerignore`, which older versions created.
-    fn remove_leftovers(root: &Path) -> Result<()> {
-        let git = root.join(Self::DIR).join(".git");
-        if git.exists() {
-            debug!("Removing '{}'", git.display());
-            fs::remove_dir_all(&git)
-                .with_context(|| format!("Unable to remove '{}'", git.display()))?;
-        }
-        let dockerignore = root.join(".dockerignore");
-        if fs::read_to_string(&dockerignore).is_ok_and(|c| c == Self::DOCKERIGNORE) {
-            debug!("Removing '{}'", dockerignore.display());
-            fs::remove_file(&dockerignore)
-                .with_context(|| format!("Unable to remove '{}'", dockerignore.display()))?;
-        }
-        Ok(())
-    }
-
     /// Returns the Nix system string for the current architecture.
     fn nix_system() -> Result<&'static str> {
         match std::env::consts::ARCH {
@@ -594,24 +572,6 @@ mod tests {
             "unexpected system: {system}",
         );
         assert!(system.ends_with("-linux"));
-    }
-
-    #[test]
-    fn remove_leftovers_success() -> Result<()> {
-        let root = tempdir()?;
-        let git = root.path().join(Nix::DIR).join(".git");
-        fs::create_dir_all(git.join("objects"))?;
-        let dockerignore = root.path().join(".dockerignore");
-        fs::write(&dockerignore, Nix::DOCKERIGNORE)?;
-        Nix::remove_leftovers(root.path())?;
-        assert!(!git.exists());
-        assert!(!dockerignore.exists());
-
-        // Custom files and missing leftovers are fine
-        fs::write(&dockerignore, "custom\n")?;
-        Nix::remove_leftovers(root.path())?;
-        assert!(dockerignore.exists());
-        Ok(())
     }
 
     #[test]

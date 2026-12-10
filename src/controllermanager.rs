@@ -9,7 +9,7 @@ use crate::{
     kubeconfig::KubeConfig,
     network::Network,
     pki::Pki,
-    process::{Process, ProcessState, stoppable},
+    process::{Process, ProcessState},
 };
 use anyhow::Context;
 use std::fs::create_dir_all;
@@ -31,10 +31,8 @@ impl Component for ControllerManagerComponent {
     }
 }
 
-/// Manages the `kube-controller-manager` process lifecycle.
-pub struct ControllerManager {
-    process: Process,
-}
+/// Starts the `kube-controller-manager` process.
+pub struct ControllerManager;
 
 impl ControllerManager {
     /// Start the controller manager with the given cluster configuration.
@@ -69,12 +67,11 @@ impl ControllerManager {
             "--use-service-account-credentials=true".into(),
             "--v=2".into(),
         ]);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut process =
             Process::start(&dir, "Controller Manager", "kube-controller-manager", &args)?;
 
         process.wait_ready("Serving securely")?;
-        Ok(Box::new(Self { process }))
+        Ok(Box::new(process))
     }
 
     /// The CAs which sign the approved certificate signing requests per
@@ -108,8 +105,6 @@ impl ControllerManager {
         .collect()
     }
 }
-
-stoppable!(ControllerManager);
 
 #[cfg(test)]
 mod tests {

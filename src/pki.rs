@@ -37,7 +37,7 @@ use crate::{
     write_if_changed, write_private,
 };
 use anyhow::{Context, Result, anyhow, bail};
-use log::{debug, info, warn};
+use log::{debug, info};
 use rayon::prelude::*;
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
@@ -45,7 +45,6 @@ use rcgen::{
 };
 use std::{
     fs,
-    io::ErrorKind,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     path::{Path, PathBuf},
 };
@@ -369,7 +368,7 @@ impl Leaf<'_> {
     }
 }
 
-const ADMIN_NAME: &str = "admin";
+pub(crate) const ADMIN_NAME: &str = "admin";
 const APISERVER_NAME: &str = "kubernetes";
 const APISERVER_ETCD_CLIENT_NAME: &str = "apiserver-etcd-client";
 const APISERVER_ETCD_CLIENT_USER: &str = "kube-apiserver-etcd-client";
@@ -393,9 +392,6 @@ const PROXY_USER: &str = "system:kube-proxy";
 const SCHEDULER_NAME: &str = "kube-scheduler";
 const SCHEDULER_USER: &str = "system:kube-scheduler";
 const SERVICE_ACCOUNT_NAME: &str = "service-account";
-/// The files of older versions, which are not generated any more: the
-/// ServiceAccount certificate, which is a plain key pair now.
-const OBSOLETE_FILES: [&str; 1] = ["service-account.pem"];
 
 impl Pki {
     /// Generate or load all cluster certificates.
@@ -502,7 +498,6 @@ impl Pki {
         }
 
         Self::ensure_leaves(&leaves)?;
-        Self::remove_obsolete(dir);
         Ok(pki)
     }
 
@@ -568,19 +563,6 @@ impl Pki {
             info!("Reusing existing certificates");
         }
         Ok(())
-    }
-
-    /// Remove the files of older versions from the PKI directory, which
-    /// are not generated any more. Failures are only logged.
-    fn remove_obsolete(dir: &Path) {
-        for file in OBSOLETE_FILES {
-            let path = dir.join(file);
-            match fs::remove_file(&path) {
-                Ok(()) => debug!("Removed obsolete file '{}'", path.display()),
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => warn!("Unable to remove obsolete file '{}': {}", path.display(), e),
-            }
-        }
     }
 
     /// The subject alternative names of the API server certificate,
@@ -1176,20 +1158,6 @@ mod tests {
         let c = test_config()?;
         let n = test_network()?;
         let before = files(&Pki::new(&c, &n)?)?;
-        assert_eq!(files(&Pki::new(&c, &n)?)?, before);
-        Ok(())
-    }
-
-    #[test]
-    fn new_removes_obsolete_files() -> Result<()> {
-        let c = test_config()?;
-        let n = test_network()?;
-        let pki = Pki::new(&c, &n)?;
-        let before = files(&pki)?;
-        let dir = pki.ca().cert().parent().context("no PKI dir")?;
-        for file in OBSOLETE_FILES {
-            fs::write(dir.join(file), "")?;
-        }
         assert_eq!(files(&Pki::new(&c, &n)?)?, before);
         Ok(())
     }

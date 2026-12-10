@@ -20,7 +20,7 @@ tlsPrivateKeyFile: "{key}"
 cgroupsPerQOS: false
 failSwapOn: false
 enforceNodeAllocatable: []
-containerRuntimeEndpoint: "{cri_socket}"
+containerRuntimeEndpoint: "{cri_socket}"{pod_logs_dir}
 port: {port}
 healthzPort: {healthzPort}
-resolvConf: "{resolv_conf}"
+resolvConf: "{resolv_conf}"{feature_gates}

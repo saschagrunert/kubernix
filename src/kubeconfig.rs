@@ -9,7 +9,7 @@
 use crate::{
     API_SERVER_PORT, Config,
     files::{Owner, write_private_if_changed},
-    pki::{Identity, Pki},
+    pki::{ADMIN_NAME, Identity, Pki},
 };
 use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -165,6 +165,11 @@ impl KubeConfig {
         &self.admin
     }
 
+    /// The path of the admin kubeconfig in the run root of `config`.
+    pub fn admin_path(config: &Config) -> PathBuf {
+        Self::file(&config.root().join(Self::DIR), ADMIN_NAME)
+    }
+
     /// Write the kubeconfig files for all cluster components, if they do
     /// not exist or differ, for example because the certificates changed.
     pub fn new(config: &Config, pki: &Pki) -> Result<KubeConfig> {
@@ -225,7 +230,12 @@ impl KubeConfig {
     }
 
     fn target_config(dir: &Path, identity: &Identity) -> PathBuf {
-        dir.join(format!("{}.kubeconfig", identity.name()))
+        Self::file(dir, identity.name())
+    }
+
+    /// The kubeconfig file of the identity `name` in `dir`.
+    fn file(dir: &Path, name: &str) -> PathBuf {
+        dir.join(format!("{name}.kubeconfig"))
     }
 
     /// The user and group which invoked kubernix via sudo, if running as

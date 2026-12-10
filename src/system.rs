@@ -7,6 +7,7 @@
 use crate::{
     Config, crio,
     hoststate::{self, HOST_STATE_FILE, HostState, PROC_SYS},
+    kubelet::Kubelet,
     node::Node,
     process,
     proxy::Proxy,
@@ -110,7 +111,7 @@ impl System {
                     .with_context(|| format!("Unable to create rootless directory '{dir}'"))?;
             }
             if config.multi_node() {
-                Self::isolate_device_plugins_dir(&config.root().join("kubelet"))?;
+                Self::isolate_device_plugins_dir(&Kubelet::dir(config))?;
             } else {
                 fs::create_dir_all(Self::DEVICE_PLUGINS_DIR)
                     .with_context(|| format!("Unable to create {}", Self::DEVICE_PLUGINS_DIR))?;
@@ -368,15 +369,11 @@ impl System {
             return Ok(());
         }
         debug!("Loading kernel module '{module}'");
-        let output = process::command("modprobe").arg(module).output()?;
-        if !output.status.success() {
-            bail!(
-                "Unable to load '{}' kernel module: {}",
-                module,
-                String::from_utf8(output.stderr)?,
-            );
-        }
-        Ok(())
+        let output = process::command("modprobe")
+            .arg(module)
+            .output()
+            .context("Unable to run 'modprobe'")?;
+        process::check_output(&output, &format!("Unable to load '{module}' kernel module"))
     }
 
     /// Check if a sysctl is already enabled (value is "1")

@@ -4,11 +4,15 @@
 //! implementations.
 
 use crate::{
+    component::{ClusterContext, Component, Phase},
     config::{Config, CriRuntime, OciRuntime},
+    container::{Container, NodeContainer},
     containerd::Containerd,
     crio::Crio,
     network::Network,
-    process, shell,
+    node::Node,
+    process::{self, Process, ProcessState, Stoppable},
+    shell,
     system::System,
     write_file, write_if_changed,
 };
@@ -167,9 +171,164 @@ impl CriSocket {
 
 /// Return the CRI socket for the configured runtime and node.
 pub fn cri_socket(config: &Config, network: &Network, node: u8) -> Result<CriSocket> {
-    match config.cri_runtime() {
-        CriRuntime::Crio => Crio::socket(config, network, node),
-        CriRuntime::Containerd => Containerd::socket(config, network, node),
+    socket(config, network, node, config.cri_runtime())
+}
+
+/// The CRI socket of the runtime for the node.
+pub(crate) fn socket(
+    config: &Config,
+    network: &Network,
+    node: u8,
+    runtime: CriRuntime,
+) -> Result<CriSocket> {
+    CriSocket::new(
+        node_dir(config, network, node, runtime).join(format!("{}.sock", runtime.name())),
+    )
+}
+
+/// The working directory of the runtime for the node.
+pub(crate) fn node_dir(
+    config: &Config,
+    network: &Network,
+    node: u8,
+    runtime: CriRuntime,
+) -> PathBuf {
+    config
+        .root()
+        .join(runtime.name())
+        .join(Node::name(config, network, node))
+}
+
+/// The name of the runtime in the component names and the process log,
+/// which starts with a capital letter like the names of the other
+/// components.
+fn title(runtime: CriRuntime) -> &'static str {
+    match runtime {
+        CriRuntime::Crio => "CRI-O",
+        CriRuntime::Containerd => "Containerd",
+    }
+}
+
+/// The name of the runtime in the messages about its workloads, which uses
+/// the spelling of the project.
+fn label(runtime: CriRuntime) -> &'static str {
+    match runtime {
+        CriRuntime::Crio => "CRI-O",
+        CriRuntime::Containerd => "containerd",
+    }
+}
+
+/// Component wrapper of the CRI runtime of a node for registry-based
+/// startup.
+pub struct CriComponent {
+    runtime: CriRuntime,
+    node: u8,
+    name: String,
+}
+
+impl CriComponent {
+    /// Create a new component of the runtime for the given node index.
+    pub fn new(runtime: CriRuntime, node: u8) -> Self {
+        Self {
+            runtime,
+            node,
+            name: format!("{} (node {node})", title(runtime)),
+        }
+    }
+}
+
+impl Component for CriComponent {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn phase(&self) -> Phase {
+        // The runtimes only need etcd and the API server to be up, not the
+        // controllers, so they start in the Controller phase alongside the
+        // scheduler and the controller manager.
+        Phase::Controller
+    }
+
+    fn start(&self, ctx: &ClusterContext<'_>) -> ProcessState {
+        match self.runtime {
+            CriRuntime::Crio => Crio::start(ctx.config, self.node, ctx.network),
+            CriRuntime::Containerd => Containerd::start(ctx.config, self.node, ctx.network),
+        }
+    }
+}
+
+/// A running CRI runtime process of a node with its socket, and its node
+/// container in multi-node root mode.
+pub(crate) struct CriInstance {
+    runtime: CriRuntime,
+    process: Process,
+    socket: CriSocket,
+    container: Option<NodeContainer>,
+    node_name: String,
+}
+
+impl CriInstance {
+    /// Start the runtime with the arguments `args` and the environment
+    /// `env` in its working directory, inside the node container in
+    /// multi-node root mode, and wait until its log contains `ready`.
+    pub(crate) fn start(
+        config: &Config,
+        network: &Network,
+        node: u8,
+        runtime: CriRuntime,
+        args: &[impl AsRef<str>],
+        env: &[(&str, &str)],
+        ready: &str,
+    ) -> ProcessState {
+        let node_name = Node::name(config, network, node);
+        let dir = node_dir(config, network, node, runtime);
+        let socket = socket(config, network, node, runtime)?;
+        let title = title(runtime);
+        let mut process = if config.multi_node() && !config.is_rootless() {
+            // Run inside a container
+            let identifier = format!("{title} {node_name}");
+            Container::start(
+                config,
+                &dir,
+                &identifier,
+                runtime.name(),
+                &node_name,
+                args,
+                env,
+            )?
+        } else {
+            Process::start_with_env(&dir, title, runtime.name(), args, env)?
+        };
+        let container = Container::node(config, &node_name);
+        process.wait_ready(ready)?;
+
+        Ok(Box::new(Self {
+            runtime,
+            process,
+            socket,
+            container,
+            node_name,
+        }))
+    }
+}
+
+impl Stoppable for CriInstance {
+    fn stop(&mut self) -> Result<()> {
+        // Always stop the process, even if the workloads cannot be removed,
+        // for example because the runtime crashed.
+        let label = label(self.runtime);
+        let removed = remove_all_containers(label, &self.socket, &self.node_name)
+            .with_context(|| format!("Unable to remove {label} containers on {}", self.node_name));
+        let stopped = self.process.stop();
+        kill_leftover_monitors(&self.socket, &self.node_name);
+        if let Some(container) = &mut self.container {
+            container.remove();
+        }
+        removed.and(stopped)
+    }
+
+    fn died(&mut self) -> bool {
+        self.process.died()
     }
 }
 
@@ -350,13 +509,8 @@ fn remove_all_pods(crictl: &OsStr, socket: &CriSocket, node_name: &str) -> Resul
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
         debug!("crictl pods stdout ({node_name}): {stdout}");
-        debug!(
-            "crictl pods stderr ({}): {}",
-            node_name,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        bail!("crictl pods command failed ({node_name})");
     }
+    process::check_output(&output, &format!("Unable to list the pods on {node_name}"))?;
 
     let pods: Vec<&str> = stdout.lines().filter(|x| !x.is_empty()).collect();
     let mut failed = pods.clone();
@@ -401,6 +555,15 @@ fn remove_all_pods(crictl: &OsStr, socket: &CriSocket, node_name: &str) -> Resul
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn component_name_per_node() {
+        let name = |runtime, node| CriComponent::new(runtime, node).name().to_owned();
+        assert_eq!(name(CriRuntime::Crio, 0), "CRI-O (node 0)");
+        assert_eq!(name(CriRuntime::Crio, 2), "CRI-O (node 2)");
+        assert_eq!(name(CriRuntime::Containerd, 0), "Containerd (node 0)");
+        assert_eq!(name(CriRuntime::Containerd, 2), "Containerd (node 2)");
+    }
 
     fn find_only(available: OciRuntime) -> impl Fn(OciRuntime) -> Result<String> {
         move |r| {
@@ -790,7 +953,10 @@ mod tests {
                 result => break result.unwrap_err(),
             }
         };
-        assert!(format!("{err:#}").contains("crictl pods command failed"));
+        assert!(
+            format!("{err:#}").contains("Unable to list the pods on node"),
+            "{err:#}"
+        );
         Ok(())
     }
 

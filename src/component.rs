@@ -89,6 +89,11 @@ impl ComponentRegistry {
         }
     }
 
+    /// The amount of registered components, each of which runs a process.
+    pub fn len(&self) -> usize {
+        self.components.len()
+    }
+
     /// Register a component
     pub fn register(&mut self, component: Box<dyn Component>) {
         self.components.push(component);

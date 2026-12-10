@@ -7,59 +7,18 @@
 
 use crate::{
     Config,
-    component::{ClusterContext, Component, Phase},
-    container::{Container, NodeContainer},
-    cri::{self, CriSocket, NriPaths, RuntimePaths},
+    config::CriRuntime,
+    cri::{self, CriInstance, CriSocket, NriPaths, RuntimePaths},
     network::Network,
     node::Node,
-    process::{Process, ProcessState, Stoppable},
+    process::ProcessState,
     write_if_changed,
 };
-use anyhow::{Context, Result};
-use std::{
-    fs::create_dir_all,
-    path::{Path, PathBuf},
-};
+use anyhow::Context;
+use std::{fs::create_dir_all, path::Path};
 
-/// Component wrapper for registry-based startup (per-node).
-pub struct ContainerdComponent {
-    node: u8,
-    name: String,
-}
-
-impl ContainerdComponent {
-    /// Create a new containerd component for the given node index.
-    pub fn new(node: u8) -> Self {
-        Self {
-            node,
-            name: format!("Containerd (node {node})"),
-        }
-    }
-}
-
-impl Component for ContainerdComponent {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn phase(&self) -> Phase {
-        Phase::Controller
-    }
-
-    fn start(&self, ctx: &ClusterContext<'_>) -> ProcessState {
-        Containerd::start(ctx.config, self.node, ctx.network)
-    }
-}
-
-/// Manages a containerd process and its associated socket for a single node.
-pub struct Containerd {
-    process: Process,
-    socket: CriSocket,
-    container: Option<NodeContainer>,
-    node_name: String,
-}
-
-const CONTAINERD: &str = "containerd";
+/// The configuration and startup of containerd.
+pub struct Containerd;
 
 /// The registry host configuration directory (`hosts.toml` and
 /// certificates) of the host. Without `config_path`, containerd 2.4 uses
@@ -76,10 +35,10 @@ impl Containerd {
 
         let paths = RuntimePaths::resolve(config)?;
 
-        let dir = Self::path(config, network, node);
+        let dir = cri::node_dir(config, network, node, CriRuntime::Containerd);
         let config_file = dir.join("config.toml");
         let cni_conf_dir = dir.join("cni");
-        let socket = Self::socket(config, network, node)?;
+        let socket = cri::socket(config, network, node, CriRuntime::Containerd)?;
         let nri = NriPaths::new(&dir)?;
 
         // Always render the configuration, since it references the current
@@ -117,22 +76,15 @@ impl Containerd {
         let config_arg = format!("--config={}", config_file.display());
         let args: &[&str] = &[&config_arg];
 
-        let mut process = if config.multi_node() && !config.is_rootless() {
-            // Run inside a container
-            let identifier = format!("Containerd {node_name}");
-            Container::start(config, &dir, &identifier, CONTAINERD, &node_name, args, &[])?
-        } else {
-            Process::start(&dir, "Containerd", CONTAINERD, args)?
-        };
-        let container = Container::node(config, &node_name);
-        process.wait_ready("containerd successfully booted")?;
-
-        Ok(Box::new(Self {
-            process,
-            socket,
-            container,
-            node_name,
-        }))
+        CriInstance::start(
+            config,
+            network,
+            node,
+            CriRuntime::Containerd,
+            args,
+            &[],
+            "containerd successfully booted",
+        )
     }
 
     /// Render the containerd configuration for the node working directory.
@@ -197,55 +149,14 @@ impl Containerd {
             nri_plugin_config_dir = nri.plugin_config_dir.display(),
         )
     }
-
-    /// Retrieve the CRI socket for the given node.
-    pub fn socket(config: &Config, network: &Network, node: u8) -> Result<CriSocket> {
-        CriSocket::new(Self::path(config, network, node).join("containerd.sock"))
-    }
-
-    /// Retrieve the working path for the node.
-    fn path(config: &Config, network: &Network, node: u8) -> PathBuf {
-        config
-            .root()
-            .join(CONTAINERD)
-            .join(Node::name(config, network, node))
-    }
-}
-
-impl Stoppable for Containerd {
-    fn stop(&mut self) -> Result<()> {
-        // Always stop the process, even if the workloads cannot be removed,
-        // for example because containerd crashed.
-        let removed = cri::remove_all_containers("containerd", &self.socket, &self.node_name)
-            .with_context(|| {
-                format!(
-                    "Unable to remove containerd containers on {}",
-                    self.node_name,
-                )
-            });
-        let stopped = self.process.stop();
-        cri::kill_leftover_monitors(&self.socket, &self.node_name);
-        if let Some(container) = &mut self.container {
-            container.remove();
-        }
-        removed.and(stopped)
-    }
-
-    fn died(&mut self) -> bool {
-        self.process.died()
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config::OciRuntime;
-
-    #[test]
-    fn component_name_per_node() {
-        assert_eq!(ContainerdComponent::new(0).name(), "Containerd (node 0)");
-        assert_eq!(ContainerdComponent::new(2).name(), "Containerd (node 2)");
-    }
+    use anyhow::Result;
+    use std::path::PathBuf;
 
     #[test]
     fn render_config_skips_missing_runtime() -> Result<()> {

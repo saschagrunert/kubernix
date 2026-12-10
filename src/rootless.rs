@@ -1,17 +1,21 @@
-//! Rootless mode prerequisites.
+//! Rootless mode prerequisites and the re-execution inside rootlesskit.
 //!
 //! Checks the host before re-executing inside rootlesskit, so that a
 //! missing prerequisite fails early with an actionable message instead of
 //! an obscure error of systemd-run, rootlesskit or a component later on.
 
 use crate::{
+    API_SERVER_PORT, Config, ROOTLESS_ENV,
+    config::SLIRP4NETNS_CIDR,
     hoststate::{self, PROC_SYS},
     network::Network,
     process,
+    runlock::RunLock,
+    shell::quote,
     system::System,
 };
-use anyhow::{Result, bail};
-use log::{debug, error, warn};
+use anyhow::{Context, Result, bail};
+use log::{debug, error, info, warn};
 use nix::{
     libc,
     sys::statfs::{CGROUP2_SUPER_MAGIC, statfs},
@@ -25,8 +29,10 @@ use std::{
     os::unix::{
         ffi::OsStrExt,
         fs::{MetadataExt, PermissionsExt},
+        process::CommandExt,
     },
     path::{Path, PathBuf},
+    process::Command,
 };
 
 /// The documentation which explains how to fix the rootless prerequisites,
@@ -458,6 +464,102 @@ impl Rootless {
     }
 }
 
+impl Rootless {
+    /// Shell snippet which moves all processes of the cgroup into a child
+    /// cgroup and enables the controllers for the children, since cgroup
+    /// v2's "no internal processes" rule forbids it otherwise. Controllers
+    /// which are not delegated get reported by `System::setup`.
+    fn cgroup_evacuate(cgroup: &str, child: &str) -> String {
+        format!(
+            concat!(
+                "mkdir -p \"{cg}/{child}\"; ",
+                "for p in $(cat \"{cg}/cgroup.procs\"); do ",
+                "echo $p >\"{cg}/{child}/cgroup.procs\" 2>/dev/null; done; ",
+                "for c in {controllers}; do ",
+                "echo \"+$c\" >\"{cg}/cgroup.subtree_control\" 2>/dev/null; done; ",
+            ),
+            cg = cgroup,
+            child = child,
+            controllers = CGROUP_CONTROLLERS.join(" "),
+        )
+    }
+
+    /// Re-exec kubernix inside rootlesskit for rootless operation.
+    /// All child processes inherit the user namespace.
+    pub fn reexec(lock: &RunLock) -> Result<()> {
+        info!("Re-executing inside rootlesskit");
+
+        let exe = std::env::current_exe().context("Unable to determine current executable")?;
+        let args: Vec<String> = std::env::args().skip(1).collect();
+
+        let kubernix_args = args.iter().map(|a| quote(a)).collect::<Vec<_>>().join(" ");
+        let kubernix_exe = quote(&exe.display().to_string());
+
+        // Inside rootlesskit's cgroup namespace, evacuate processes from the
+        // namespace root into a child and enable controllers, then exec.
+        let rootlesskit_cmd = format!(
+            "mount -t cgroup2 none /sys/fs/cgroup 2>/dev/null; {}exec {} {}",
+            Self::cgroup_evacuate("/sys/fs/cgroup", "kubernix"),
+            kubernix_exe,
+            kubernix_args,
+        );
+
+        // Evacuate all processes from the scope's root cgroup into a child.
+        // This must happen outside rootlesskit's cgroup namespace.
+        //
+        // The user namespace needs to own its network namespace to set up
+        // the pod network, so slirp4netns provides the connectivity and
+        // only the API server port gets published to the host.
+        //
+        // rootlesskit forwards all signals to its child.
+        let outer_cmd = format!(
+            concat!(
+                "CGRP=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); ",
+                "{evacuate}",
+                "exec rootlesskit --net=slirp4netns --mtu=65520 --cidr={cidr} ",
+                "--disable-host-loopback --cgroupns ",
+                "--port-driver=builtin --publish=127.0.0.1:{port}:{port}/tcp ",
+                "--copy-up=/etc --copy-up=/run --copy-up=/var/cache ",
+                "--copy-up=/var/lib --copy-up=/var/log --copy-up=/var/run ",
+                "bash -c {cmd}",
+            ),
+            evacuate = Self::cgroup_evacuate("$CGRP", "init"),
+            cidr = SLIRP4NETNS_CIDR,
+            port = API_SERVER_PORT,
+            cmd = quote(&rootlesskit_cmd),
+        );
+
+        let mut cmd = Command::new("systemd-run");
+        cmd.args([
+            "--user",
+            "--quiet",
+            "--scope",
+            "-p",
+            "Delegate=yes",
+            "--",
+            "bash",
+            "-c",
+            &outer_cmd,
+        ]);
+        // All options are passed as arguments
+        Config::remove_option_env(&mut cmd);
+        cmd.env(ROOTLESS_ENV, "1");
+        lock.inherit(&mut cmd)?;
+
+        // Replace the process, so that signals reach the session directly.
+        // No Kubernix struct or other Drop-bearing resources exist yet,
+        // only the logger from prepare_env and the lock, which gets
+        // inherited.
+        Err(cmd.exec()).with_context(|| {
+            format!(
+                "Unable to run systemd-run, which rootless mode needs together with \
+                 a systemd user session, see {}",
+                TROUBLESHOOTING
+            )
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -616,5 +718,17 @@ mod tests {
             ["pids", "io"]
         );
         assert_eq!(Rootless::missing_controllers(""), CGROUP_CONTROLLERS);
+    }
+
+    #[test]
+    fn cgroup_evacuate_snippet() {
+        let snippet = Rootless::cgroup_evacuate("$CGRP", "init");
+        assert!(snippet.contains("mkdir -p \"$CGRP/init\"; "));
+        assert!(snippet.contains("echo $p >\"$CGRP/init/cgroup.procs\""));
+        assert!(snippet.contains("for c in memory cpu pids io; do "));
+        assert!(snippet.contains(">\"$CGRP/cgroup.subtree_control\""));
+        assert!(snippet.ends_with("; "));
+        // Warnings go through the logger instead
+        assert!(!snippet.contains("echo '"));
     }
 }

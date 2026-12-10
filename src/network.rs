@@ -397,15 +397,11 @@ impl Network {
             let output = process::command("ip")
                 .args(args)
                 .output()
-                .context("Failed to run 'ip'; is iproute2 installed?")?;
-            if !output.status.success() {
-                bail!(
-                    "Unable to create bridge {}, 'ip {}' failed: {}",
-                    name,
-                    args.join(" "),
-                    String::from_utf8_lossy(&output.stderr).trim(),
-                )
-            }
+                .context("Unable to run 'ip', is iproute2 installed?")?;
+            process::check_output(
+                &output,
+                &format!("Unable to create bridge {name} via 'ip {}'", args.join(" ")),
+            )?;
         }
         Ok(())
     }
@@ -529,14 +525,8 @@ impl Network {
         let output = process::command("ip")
             .args(["-4", "-o", "addr", "show", "scope", "global"])
             .output()
-            .context("Failed to run 'ip addr'; is iproute2 installed?")?;
-        if !output.status.success() {
-            bail!(
-                "'ip addr' exited with status {} (stderr: {})",
-                output.status,
-                String::from_utf8_lossy(&output.stderr),
-            )
-        }
+            .context("Unable to run 'ip addr', is iproute2 installed?")?;
+        process::check_output(&output, "Unable to list the addresses via 'ip addr'")?;
         Ok(Self::parse_host_ips(&String::from_utf8(output.stdout)?))
     }
 
@@ -563,14 +553,8 @@ impl Network {
         let cmd = process::command("ip")
             .arg("route")
             .output()
-            .context("Failed to run 'ip route'; is iproute2 installed?")?;
-        if !cmd.status.success() {
-            bail!(
-                "'ip route' exited with status {} (stderr: {})",
-                cmd.status,
-                String::from_utf8_lossy(&cmd.stderr),
-            )
-        }
+            .context("Unable to run 'ip route', is iproute2 installed?")?;
+        process::check_output(&cmd, "Unable to list the routes via 'ip route'")?;
         for route in Self::overlapping_routes(&String::from_utf8(cmd.stdout)?, cidr, own) {
             warn!(
                 "Overlapping IP route {route} detected ({name}: {cidr}), \
@@ -734,7 +718,7 @@ impl NatExemption {
         let output = process::command("iptables")
             .args(args)
             .output()
-            .context("Failed to run 'iptables'")?;
+            .context("Unable to run 'iptables'")?;
         debug!(
             "iptables {} exited with {} (stderr: {})",
             args.join(" "),
