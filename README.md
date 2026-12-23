@@ -53,8 +53,8 @@ The following technology stack is currently being used:
 | iproute2        | v7.3.0   |
 | iptables        | v1.8.13  |
 | kmod            | v31      |
-| kubectl         | v1.37.3  |
-| kubernetes      | v1.37.3  |
+| kubectl         | v1.37.4  |
+| kubernetes      | v1.37.4  |
 | nss-cacert      | v3.131.1 |
 | podman          | v6.2.1   |
 | rootlesskit     | v3.4.0   |
